@@ -305,6 +305,14 @@ def install_release(bundle, state, layout, alice, manifest, patches):
                 relative = RUNTIME_DIR / 'patches' / app_id
                 if (previous / relative).is_dir():
                     shutil.copytree(previous / relative, stage / relative, symlinks=True)
+            if '35140' in kept:
+                # Earlier local setups staged the bridge at runtime level.
+                old_bridge = previous / RUNTIME_DIR / 'batman-rrb'
+                full_patch = stage / RUNTIME_DIR / 'patches/35140/batman-physics-performance'
+                new_bridge = full_patch / 'generated/runtime'
+                if full_patch.is_dir() and old_bridge.is_dir() and not new_bridge.exists():
+                    new_bridge.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(old_bridge, new_bridge)
             alice_input = Path('deck-runtime/input')
             if '19680' in kept and (previous / alice_input).is_dir():
                 shutil.copytree(previous / alice_input, stage / alice_input, symlinks=True)

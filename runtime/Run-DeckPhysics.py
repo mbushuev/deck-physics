@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+import batman_rrb
 from alice_bridge_patch import patch_null_host_free
 from patch_replacements import original_file, replacement_file, validate_replacements
 from proton_compatibility import RUNTIME, STEAM, select_bridge_proton
@@ -51,6 +52,7 @@ def launch(command, work, app_id, layout):
     game = layout['games'][app_id]
     options = game.get('launch_options', layout.get('launch_options', {}))
     batman = app_id == '35140'
+    full_batman = batman_rrb.select(BASE, app_id, game)
     manual = game.get('source') == 'manual'
     executable = Path(game['exe'])
     allowed = {executable}
@@ -82,6 +84,8 @@ def launch(command, work, app_id, layout):
         selected = Path(command[pi]).resolve().parent
         proton = select_bridge_proton(selected, Path(layout.get('steam', STEAM)), layout.get('proton'))
     if proton is None:
+        if full_batman:
+            raise ValueError('Batman Physics Performance requires a Proton build compatible with the GPU bridge.')
         message = ('Deck Physics found no Wine build matching the GPU bridge for this Steam launch. '
                    'Starting with Steam’s selected tool and the game’s standard settings.')
         print(message, file=sys.stderr)
@@ -111,9 +115,12 @@ def launch(command, work, app_id, layout):
     if app_id == '50130' and skip_movies:
         hide_mafia_intro_movies(mount, executable)
     direct = BASE / 'valve11-legacy/files/lib'
-    bridge = direct / 'wine-cuda/zluda'
-    win32 = work / 'nvcuda.dll'
-    patch_null_host_free(bridge / 'i386-windows/nvcuda.dll', win32)
+    bridge = (batman_rrb.runtime_directory(full_batman, BASE) / 'bridge'
+              if full_batman else direct / 'wine-cuda/zluda')
+    win32 = bridge / 'i386-windows/nvcuda.dll'
+    if not full_batman:
+        win32 = work / 'nvcuda.dll'
+        patch_null_host_free(bridge / 'i386-windows/nvcuda.dll', win32)
     bind_file(mount, win32, wine / 'i386-windows/nvcuda.dll')
     bind_file(mount, bridge / 'x86_64-windows/nvcuda.dll', wine / 'x86_64-windows/nvcuda.dll')
     for arch, dll in (('i386-windows', 'nvapi.dll'), ('x86_64-windows', 'nvapi64.dll')):
@@ -166,6 +173,8 @@ def launch(command, work, app_id, layout):
             os.link(dll, overlay / dll.name)
         mount += ['--overlay-src', str(executable.parent), '--overlay-src', str(overlay),
                   '--ro-overlay', str(executable.parent)]
+    if full_batman:
+        batman_rrb.configure(full_batman, BASE, executable, prefix, work, mount, env, preloads)
     for target, source in replacements.items():
         bind_file(mount, source, target)
 
@@ -187,7 +196,10 @@ def launch(command, work, app_id, layout):
     with log_path.open('w') as log:
         if proton != selected:
             print(f'Deck Physics is using compatible Proton from {proton}', file=log, flush=True)
-        return subprocess.call(mount + ['--'] + command, env=env, stdout=log, stderr=subprocess.STDOUT)
+        program = mount + ['--'] + command
+        if full_batman:
+            return batman_rrb.launch(full_batman, program, env, log, prefix)
+        return subprocess.call(program, env=env, stdout=log, stderr=subprocess.STDOUT)
 
 
 def main(command):

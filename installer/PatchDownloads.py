@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from PatchPackages import read_patch
@@ -30,7 +31,18 @@ def fetch(relative, limit):
 
 
 def catalog_entries(app_id):
-    catalog = json.loads(fetch('catalog.json', MAX_CATALOG))
+    name = 'catalog.json'
+    if app_id == '35140':
+        try:
+            return read_catalog(fetch('catalog-v2.json', MAX_CATALOG), app_id)
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+    return read_catalog(fetch(name, MAX_CATALOG), app_id)
+
+
+def read_catalog(data, app_id):
+    catalog = json.loads(data)
     if not isinstance(catalog, dict) or catalog.get('format') != 1 or not isinstance(catalog.get('games'), dict):
         raise ValueError('The patch catalog format is unsupported.')
     entries = catalog['games'].get(app_id, [])

@@ -22,3 +22,16 @@ The bundled **Blocking GPU waits** patch lets CPU threads sleep while waiting fo
 - Starts the original game executable in Valve Proton using the [shared launch setup](README.md#how-games-launch).
 - Uses PhysX from the game's Proton prefix. Setup checks for the runtime from the official NVIDIA package only when a selected patch requires it. The reference benchmarks used PhysX 2.8.1.58.
 - The installer includes the [Six-CU graphics mask](../installation.md#optional-game-patches) as a separate option.
+
+## Batman Physics Performance
+
+Requires Deck Physics 0.3.1 or later and the Steam GOTY build. Select Batman and
+click **Download patches**. Enable **Batman Physics Performance** and all the
+dependencies listed in its details, including the **Six-CU graphics mask**.
+Clear **APEX Profiling Guard** and **Blocking GPU waits** if either is selected.
+Click **Set Up Game**, launch the game, and select **PhysX High**.
+
+Setup downloads the verified bridge from the
+[Batman branch of ZLUDA Wine](https://github.com/mbushuev/zluda-wine/tree/batman-asylum).
+It generates the GPU modules from the local game and reuses the shared NVIDIA
+cache for any required runtime files.

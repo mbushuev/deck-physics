@@ -81,6 +81,11 @@ in the selected game's patch list. Choose the patches you want and click
 **Set Up Game** to apply them. Downloading them again refreshes the set for that
 game. Existing selections survive when the archive is unchanged.
 
+For Batman GOTY, selecting **Batman Physics Performance** downloads its own
+verified bridge during **Set Up Game**. This additional download is cached.
+See the [Batman profile](compatibility/batman-arkham-asylum-goty.md#batman-physics-performance)
+for required patches and files.
+
 ### Add your own patches
 
 Copy the game folder into `patches/` beside `Install.sh` and keep each patch archive zipped. The installer matches patches by Steam App ID.
