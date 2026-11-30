@@ -14,6 +14,7 @@ INSTALLER_DIR = REPO / 'installer'
 sys.path.insert(0, str(INSTALLER_DIR))
 
 from PatchPackages import discover_patches, validate_selection
+import NvidiaPackages
 
 
 SPEC = importlib.util.spec_from_file_location('installer', INSTALLER_DIR / 'Install-DeckPhysics.py')
@@ -113,6 +114,21 @@ class PatchPackagesTest(unittest.TestCase):
         self.assertEqual((state / 'current/deck-runtime/input/test.dll').read_bytes(), dll.read_bytes())
         self.assertEqual(third['35140']['launch_options'], {'show_fps': True})
         self.assertFalse(batman_payload.exists())
+
+    def test_update_preserves_release_when_an_existing_profile_needs_another_runtime(self):
+        state = self.root / 'state'
+        installed = state / 'old-release' / INSTALLER.RUNTIME_DIR
+        installed.mkdir(parents=True)
+        (state / 'current').symlink_to('old-release')
+        (installed / 'steam-layout.json').write_text(json.dumps({'games': {
+            '35140': dict(self.games['35140'], name='Batman', patches=[
+                {'environment': {'DECK_PHYSICS_RRB_NATIVE': '1'}},
+            ]),
+        }}))
+        layout = {'games': {'19680': self.games['19680']}}
+        with self.assertRaisesRegex(ValueError, 'Batman needs runtime components'):
+            INSTALLER.install_release(self.root / 'public-bundle', state, layout, None, {}, [])
+        self.assertEqual((state / 'current').resolve(), state / 'old-release')
 
     def test_game_titles_use_the_steam_library_name_with_a_fallback(self):
         steam = self.root / 'Steam'
@@ -218,10 +234,14 @@ class PatchPackagesTest(unittest.TestCase):
         self.assertEqual(set(layout['games']), {'35140', '19680'})
 
     def test_package_step_downloads_once_and_reuses_verified_archive(self):
-        archive = self.root / INSTALLER.PHYSX_NAME
+        cache = self.root / 'shared-cache'
+        cache.mkdir()
+        archive = cache / INSTALLER.PHYSX_NAME
         data = b'test NVIDIA package'
         archive.write_bytes(b'corrupt cached package')
         with (patch.object(INSTALLER, 'PHYSX_HASH', hashlib.sha256(data).hexdigest()),
+              patch.object(INSTALLER, 'PHYSX_SIZE', len(data)),
+              patch.object(INSTALLER, 'cache_directory', return_value=cache),
               patch.object(INSTALLER, 'USER_DIR', self.root),
               patch.object(INSTALLER, 'confirm_physx_download', return_value=True) as confirm,
               patch.object(INSTALLER, 'download_physx_with_progress',
@@ -238,10 +258,12 @@ class PatchPackagesTest(unittest.TestCase):
         data = b'test NVIDIA package'
         with (patch.object(INSTALLER, 'PHYSX_SIZE', len(data)),
               patch.object(INSTALLER, 'PHYSX_HASH', hashlib.sha256(data).hexdigest()),
-              patch.object(INSTALLER, 'urlopen') as open_url):
+              patch.object(NvidiaPackages, 'urlopen') as open_url):
             for payload in (b'x' * len(data), data):
                 response = io.BytesIO(payload)
                 response.geturl = lambda: INSTALLER.PHYSX_URL
+                response.status = 200
+                response.headers = {}
                 open_url.return_value = response
                 updates = []
 
@@ -252,11 +274,27 @@ class PatchPackagesTest(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, 'does not match'):
                         INSTALLER.download_physx(archive, progress)
                     self.assertEqual(updates, [(95, False), (97, False)])
-                    self.assertFalse(list(self.root.iterdir()))
+                    self.assertFalse(archive.exists())
+                    self.assertFalse(archive.with_suffix('.exe.part').exists())
                 else:
                     INSTALLER.download_physx(archive, progress)
                     self.assertEqual(updates, [(95, False), (97, False), (100, True)])
                     self.assertEqual(archive.read_bytes(), data)
+
+    def test_imports_verified_existing_package_into_shared_cache(self):
+        data = b'test NVIDIA package'
+        previous = self.root / INSTALLER.PHYSX_NAME
+        previous.write_bytes(data)
+        destination = self.root / 'shared-cache' / INSTALLER.PHYSX_NAME
+        with (patch.object(INSTALLER, 'PHYSX_HASH', hashlib.sha256(data).hexdigest()),
+              patch.object(INSTALLER, 'PHYSX_SIZE', len(data)),
+              patch.object(INSTALLER, 'cache_directory', return_value=destination.parent),
+              patch.object(INSTALLER, 'confirm_physx_download') as confirm):
+            INSTALLER.prepare_physx_package(self.root)
+            self.assertEqual(INSTALLER.find_physx_package(self.root / 'other-game'), destination)
+        confirm.assert_not_called()
+        self.assertEqual(destination.read_bytes(), data)
+        self.assertEqual(previous.read_bytes(), data)
 
     def test_unsafe_or_replaced_archives_cannot_be_extracted(self):
         self.make_patch('batman', '35140', 'invalid', {'files/../escape': 'payload'})

@@ -117,6 +117,8 @@ class GameProfilesTest(unittest.TestCase):
     def test_setup_submits_only_the_active_game_and_its_patches(self):
         alice = self.root / 'Alice.exe'
         alice.touch()
+        archive = self.root / 'chosen.deckphysx.zip'
+        archive.touch()
         setup = PatchDialog.__new__(PatchDialog)
         setup.games = {'35140': {'name': 'Batman'}, '19680': {'name': 'Alice'}}
         setup.active_game = '19680'
@@ -127,7 +129,7 @@ class GameProfilesTest(unittest.TestCase):
         setup.frame_rate = Mock(**{'get_active_id.return_value': '90'})
         setup.patches = {
             '35140:unused': SimpleNamespace(app_id='35140'),
-            '19680:chosen': SimpleNamespace(app_id='19680'),
+            '19680:chosen': SimpleNamespace(app_id='19680', path=archive),
         }
         setup.selected = set(setup.patches)
         setup.gtk = SimpleNamespace(ResponseType=SimpleNamespace(OK=1))
@@ -141,6 +143,36 @@ class GameProfilesTest(unittest.TestCase):
         self.assertEqual(choices, {'19680': {'launch_options': {'show_fps': False, 'frame_rate': '90'},
                                            'manual_exe': str(alice)}})
         self.assertEqual(patches, [setup.patches['19680:chosen']])
+
+    def test_manual_game_can_be_set_up_from_its_installation_folder(self):
+        executable = self.root / 'Alice/Binaries/Win32/AliceMadnessReturns.exe'
+        executable.parent.mkdir(parents=True)
+        executable.touch()
+        catalog = {'19680': {'name':'Alice'}}
+        for folder in (executable.parents[2], executable.parent):
+            choice = {'19680': {'manual_exe': str(folder), 'launch_options': {}}}
+            game = INSTALLER.configure_games(catalog, choice, self.root/'state')['19680']
+            self.assertEqual(game['exe'], str(executable))
+            self.assertEqual(game['source'], 'manual')
+
+    def test_setup_detects_a_patch_removed_from_storage(self):
+        executable = self.root / 'game.exe'
+        executable.touch()
+        setup = PatchDialog.__new__(PatchDialog)
+        setup.active_game = '35140'
+        setup.games = {'35140': {'name': 'Batman'}}
+        setup.manual_paths = {'35140': str(executable)}
+        setup.patches = {
+            '35140:chosen': SimpleNamespace(app_id='35140', title='Chosen patch',
+                                           path=self.root / 'removed.deckphysx.zip'),
+        }
+        setup.selected = set(setup.patches)
+        setup.error = Mock()
+        setup.continue_button = Mock()
+        with patch('PatchDialog.validate_selection'):
+            self.assertFalse(setup.check_selection())
+        setup.continue_button.set_sensitive.assert_called_once_with(False)
+        self.assertIn('Chosen patch was removed', setup.error.set_text.call_args.args[0])
 
     def test_non_steam_shortcut_matches_only_a_manually_selected_executable(self):
         manual = self.root / 'manual.exe'

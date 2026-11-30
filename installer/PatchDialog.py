@@ -3,9 +3,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
-from subprocess import SubprocessError
+import shutil
+from subprocess import Popen, SubprocessError
 from zipfile import BadZipFile
 
+from NvidiaPackages import cache_directory
+from GameActions import BATMAN, GAME_EXECUTABLES
 from PatchDownloads import download_patches
 from PatchPackages import discover_patches, validate_selection
 
@@ -16,12 +19,22 @@ ALICE_FRAME_RATES = {
     '90': '90 FPS',
     'uncapped': 'Uncapped',
 }
+GAME_RESPONSES = {
+    1001: 'play', 1002: 'play-settings', 1003: 'benchmark', 1004: 'steam-enable', 1005: 'steam-restore',
+}
 
 
-def manual_executable(value):
+def manual_executable(value, app_id=None):
     path = Path(value.strip()).expanduser()
+    if path.is_absolute() and path.is_dir() and app_id in GAME_EXECUTABLES:
+        relative = Path(GAME_EXECUTABLES[app_id])
+        executable = next((candidate for candidate in (path / relative, path / relative.name)
+                           if candidate.is_file()), None)
+        if executable is None:
+            raise ValueError(f'Could not find {relative.name} in this folder. Browse for the executable.')
+        return executable.resolve()
     if not path.is_absolute() or path.suffix.lower() != '.exe' or not path.is_file():
-        raise ValueError('Choose an existing .exe using its full path.')
+        raise ValueError('Choose an existing .exe or the installed game folder.')
     return path.resolve()
 
 
@@ -39,6 +52,7 @@ class PatchDialog:
         self.check_package = check_package
         self.download_package = download_package
         self.game_rows = {}
+        self.action_buttons = {}
 
         saved_games = saved.get('games', {})
         self.manual_paths = {app_id: game['exe'] for app_id, game in saved_games.items()
@@ -94,7 +108,7 @@ class PatchDialog:
         body.pack_start(self.status, False, False, 0)
 
         self.refresh_button = gtk.Button(label='Refresh patches')
-        self.refresh_button.set_tooltip_text('Scan the patches folder beside Install.sh again.')
+        self.refresh_button.set_tooltip_text('Scan local and downloaded patches again.')
         self.refresh_button.connect('clicked', self.refresh_clicked)
         actions = self.dialog.get_action_area()
         actions.add(self.refresh_button)
@@ -145,26 +159,36 @@ class PatchDialog:
         self.package_download.set_no_show_all(True)
         self.package_download.connect('clicked', self.download_package_clicked)
         bar.pack_start(self.package_download, False, False, 0)
+        open_cache = gtk.Button(label='Open NVIDIA cache')
+        open_cache.connect('clicked', lambda _button: self.open_download_folder(cache_directory()))
+        bar.pack_start(open_cache, False, False, 0)
         self.package_path = gtk.Entry()
         self.package_path.set_editable(False)
-        self.package_path.set_no_show_all(True)
-        self.package_path.get_accessible().set_name('Verified package location')
+        self.package_path.get_accessible().set_name('NVIDIA download location')
         panel.pack_start(self.package_path, False, False, 0)
         self.update_package_status()
         return panel
 
     def update_package_status(self, _button=None):
+        self.package_path.set_text(str(cache_directory()))
         try:
             package = self.check_package()
         except OSError as error:
             self.package_status.set_text(f'Could not check package. {error}')
             self.package_download.show()
-            self.package_path.hide()
             return
         self.package_status.set_text('Verified (SHA-256)' if package else 'No verified package found')
         self.package_download.set_visible(package is None)
-        self.package_path.set_text(str(package) if package else '')
-        self.package_path.set_visible(package is not None)
+        if package:
+            self.package_path.set_text(str(package))
+
+    def open_download_folder(self, folder):
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            Popen([shutil.which('dolphin') or 'xdg-open', str(folder)])
+        except OSError as error:
+            self.status.set_text(f'Could not open the download folder. {error}')
+            self.status.show()
 
     def download_package_clicked(self, _button):
         try:
@@ -218,7 +242,7 @@ class PatchDialog:
         value = self.manual_paths.get(app_id)
         if value:
             try:
-                return str(manual_executable(value))
+                return str(manual_executable(value, app_id))
             except (OSError, RuntimeError, ValueError):
                 return None
         return self.games[app_id].get('exe')
@@ -255,12 +279,15 @@ class PatchDialog:
         page.pack_start(self.heading('Game executable'), False, False, 0)
         path_row = gtk.Box(orientation=gtk.Orientation.HORIZONTAL, spacing=8)
         self.executable_path = gtk.Entry()
-        self.executable_path.set_placeholder_text('Enter the full path to an .exe')
+        self.executable_path.set_placeholder_text('Game folder or executable')
         self.path_handler = self.executable_path.connect('changed', self.executable_changed)
         path_row.pack_start(self.executable_path, True, True, 0)
-        browse = gtk.Button(label='Browse…')
+        browse = gtk.Button(label='Browse EXE…')
         browse.connect('clicked', self.browse_executable)
         path_row.pack_start(browse, False, False, 0)
+        folder = gtk.Button(label='Browse folder…')
+        folder.connect('clicked', self.browse_executable, True)
+        path_row.pack_start(folder, False, False, 0)
         self.clear_executable = gtk.Button()
         self.clear_executable.connect('clicked', lambda _button: self.executable_path.set_text(''))
         path_row.pack_start(self.clear_executable, False, False, 0)
@@ -292,6 +319,21 @@ class PatchDialog:
         self.frame_rate_row.hide()
         self.launch_controls.pack_start(self.frame_rate_row, False, False, 0)
         page.pack_start(self.launch_controls, False, False, 0)
+        game_actions = gtk.Box(orientation=gtk.Orientation.HORIZONTAL, spacing=8)
+        steam_actions = gtk.Box(orientation=gtk.Orientation.HORIZONTAL, spacing=8)
+        for response, action in GAME_RESPONSES.items():
+            label = {
+                'play': 'Play', 'play-settings': 'Play with settings', 'benchmark': 'Run benchmark',
+                'steam-enable': 'Enable in Steam', 'steam-restore': 'Restore Steam launch',
+            }[action]
+            button = gtk.Button(label=label)
+            button.set_no_show_all(True)
+            button.connect('clicked', lambda _button, selected=response: self.dialog.response(selected))
+            section = steam_actions if action.startswith('steam-') else game_actions
+            section.pack_start(button, False, False, 0)
+            self.action_buttons[action] = button
+        page.pack_start(game_actions, False, False, 0)
+        page.pack_start(steam_actions, False, False, 0)
 
         page.pack_start(gtk.Separator(orientation=gtk.Orientation.HORIZONTAL), False, False, 0)
         patch_controls = gtk.Box(orientation=gtk.Orientation.HORIZONTAL, spacing=8)
@@ -300,6 +342,9 @@ class PatchDialog:
         download.set_tooltip_text('Download the patch set for the selected game from Deck Physics Patches.')
         download.connect('clicked', self.download_clicked)
         patch_controls.pack_end(download, False, False, 0)
+        open_patches = gtk.Button(label='Open downloaded patches')
+        open_patches.connect('clicked', lambda _button: self.open_download_folder(self.downloads))
+        patch_controls.pack_end(open_patches, False, False, 0)
         page.pack_start(patch_controls, False, False, 0)
         patches = gtk.Box(orientation=gtk.Orientation.HORIZONTAL, spacing=14)
         self.patch_rows = gtk.ListBox()
@@ -339,11 +384,11 @@ class PatchDialog:
         available = exe is not None
         self.clear_executable.set_label('Use Steam copy' if 'exe' in game else 'Clear path')
         self.clear_executable.set_sensitive(bool(manual))
-        self.executable_path.set_placeholder_text(game.get('exe', 'Enter the full path to an .exe'))
+        self.executable_path.set_placeholder_text(game.get('exe', 'Game folder or executable'))
         if exe and exe == game.get('exe'):
             hint = 'Steam found this game. Enter a different path to use another copy.'
         else:
-            hint = 'Choose the executable for this game from a copy you trust. Manual copies use a separate Proton prefix.'
+            hint = 'Choose a game folder or executable. Manual copies use a separate Proton prefix.'
         self.executable_hint.set_text(hint)
         self.launch_controls.set_sensitive(available)
         for row in self.patch_rows.get_children():
@@ -358,17 +403,19 @@ class PatchDialog:
         self.refresh_executable()
         self.check_selection()
 
-    def browse_executable(self, _button):
+    def browse_executable(self, _button, folder=False):
         gtk = self.gtk
-        chooser = gtk.FileChooserNative.new('Choose a game executable', self.dialog,
-                                            gtk.FileChooserAction.OPEN, 'Choose', 'Cancel')
-        exe_filter = gtk.FileFilter()
-        exe_filter.set_name('Windows executables')
-        exe_filter.add_pattern('*.exe')
-        exe_filter.add_pattern('*.EXE')
-        chooser.add_filter(exe_filter)
+        action = gtk.FileChooserAction.SELECT_FOLDER if folder else gtk.FileChooserAction.OPEN
+        title = 'Choose a game folder' if folder else 'Choose a game executable'
+        chooser = gtk.FileChooserNative.new(title, self.dialog, action, 'Choose', 'Cancel')
+        if not folder:
+            exe_filter = gtk.FileFilter()
+            exe_filter.set_name('Windows executables')
+            exe_filter.add_pattern('*.exe')
+            exe_filter.add_pattern('*.EXE')
+            chooser.add_filter(exe_filter)
         if selected := self.selected_executable(self.active_game):
-            chooser.set_filename(selected)
+            chooser.set_filename(str(Path(selected).parent) if folder else selected)
         try:
             if chooser.run() == gtk.ResponseType.ACCEPT and (filename := chooser.get_filename()):
                 self.executable_path.set_text(filename)
@@ -539,27 +586,85 @@ class PatchDialog:
         error = ''
         try:
             if ready:
-                validate_selection(self.patches, self.active_patch_keys())
+                keys = self.active_patch_keys()
+                validate_selection(self.patches, keys)
+                missing = next((self.patches[key].title for key in keys
+                                if not self.patches[key].path.is_file()), None)
+                if missing:
+                    raise ValueError(f'{missing} was removed. Refresh or download the patches again.')
             elif self.manual_paths.get(app_id):
-                raise ValueError(f'Choose an existing .exe for {self.games[app_id]["name"]}.')
+                manual_executable(self.manual_paths[app_id], app_id)
         except ValueError as issue:
             error = str(issue)
         self.error.set_text(error)
         self.error.set_visible(bool(error))
         self.continue_button.set_sensitive(ready and not error)
+        for action, button in getattr(self, 'action_buttons', {}).items():
+            if action.startswith('steam-'):
+                detected = self.games.get(app_id, {}).get('exe')
+                steam_game = ready and detected and str(self.selected_executable(app_id)) == detected
+                button.set_visible(bool(steam_game))
+                button.set_sensitive(bool(steam_game and (action == 'steam-restore' or not error)))
+            else:
+                button.set_visible(action == 'play' or app_id == BATMAN)
+                button.set_sensitive(ready and not error)
         return ready and not error
+
+    def batman_launch_settings(self):
+        gtk = self.gtk
+        dialog = gtk.Dialog(title='Batman launch settings', transient_for=self.dialog, modal=True)
+        dialog.add_button('Cancel', gtk.ResponseType.CANCEL)
+        dialog.add_button('Play', gtk.ResponseType.OK)
+        content = dialog.get_content_area()
+        content.set_border_width(12)
+        content.set_spacing(8)
+        controls = {}
+        fields = (
+            ('resolution', 'Resolution', (('default', 'Game setting'), ('1280x800', '1280 × 800'),
+                                         ('1280x720', '1280 × 720'), ('960x600', '960 × 600'))),
+            ('display', 'Display mode', (('default', 'Game setting'), ('fullscreen', 'Fullscreen'),
+                                        ('windowed', 'Windowed'))),
+        )
+        for name, label, values in fields:
+            control = gtk.ComboBoxText()
+            for value, title in values:
+                control.append(value, title)
+            control.set_active(0)
+            content.pack_start(self.label(label), False, False, 0)
+            content.pack_start(control, False, False, 0)
+            controls[name] = control
+        dialog.show_all()
+        try:
+            if dialog.run() == gtk.ResponseType.OK:
+                return {name: control.get_active_id() for name, control in controls.items()
+                        if control.get_active_id() != 'default'}
+            return None
+        finally:
+            dialog.destroy()
 
     def run(self):
         self.dialog.show_all()
         try:
-            if self.dialog.run() == self.gtk.ResponseType.OK and self.check_selection():
+            while True:
+                response = self.dialog.run()
+                action = GAME_RESPONSES.get(response)
+                if response != self.gtk.ResponseType.OK and action is None:
+                    return None
+                if action != 'steam-restore' and not self.check_selection():
+                    continue
+                settings = {}
+                if action == 'play-settings':
+                    settings = self.batman_launch_settings()
+                    if settings is None:
+                        continue
                 app_id = self.active_game
                 self.store_options()
                 choices = {app_id: {'launch_options': self.game_options[app_id],
                                     'manual_exe': self.manual_paths.get(app_id)}}
+                if action is not None:
+                    choices[app_id].update(action=action, settings=settings)
                 selected = self.active_patch_keys()
                 return choices, [patch for key, patch in self.patches.items() if key in selected]
-            return None
         finally:
             self.dialog.destroy()
 

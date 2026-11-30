@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](docs/release-notes/0.3.0.md)
+
+- Launch detected Steam games and manual installations directly from the setup window.
+- Apply or restore Steam launch options from the app.
+- Add Batman launch settings and a one-click Max_A1 benchmark.
+- Share a verified NVIDIA download cache across games, resume interrupted downloads, and open the cache or patch folder from setup.
+
 ## [0.2.0](docs/release-notes/0.2.0.md)
 
 - Check Wine compatibility at launch and keep games playable with Steam's selected tool after a Proton update.

@@ -12,13 +12,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.parse import urlsplit
-from urllib.request import urlopen
 from zipfile import BadZipFile
 
+from GameActions import GAME_EXECUTABLES, launch_game
+from NvidiaPackages import cache_directory, download_archive, import_archive, progress_dialog, verified
 from PatchDialog import choose_launch_options, manual_executable
 from PatchPackages import checksum as digest
 from PatchPackages import without_missing_dependencies
+from SteamLaunch import configure_steam, processes, steam_running
 
 
 BUNDLE = Path(__file__).resolve().parents[1]
@@ -29,9 +30,9 @@ USER_DIR = Path.home()
 STATE = USER_DIR / '.local/share/amd-physx/deck-proton11'
 RUNTIME_DIR = Path('deck-runtime/chkuendig-proton-ab')
 GAMES = {
-    '35140': ('Batman: Arkham Asylum GOTY Edition', 'Binaries/ShippingPC-BmGame.exe'),
-    '19680': ('Alice: Madness Returns', 'Binaries/Win32/AliceMadnessReturns.exe'),
-    '50130': ('Mafia II (Classic)', 'pc/mafia2.exe'),
+    '35140': ('Batman: Arkham Asylum GOTY Edition', GAME_EXECUTABLES['35140']),
+    '19680': ('Alice: Madness Returns', GAME_EXECUTABLES['19680']),
+    '50130': ('Mafia II (Classic)', GAME_EXECUTABLES['50130']),
 }
 LAUNCH_OPTIONS = {
     'skip_startup_movies': (True, 'Skip intro videos', 'Skip videos before the main menu.'),
@@ -104,7 +105,7 @@ def configure_games(catalog, choices, state):
     for app_id, choice in choices.items():
         game = dict(catalog[app_id])
         if path := choice.get('manual_exe'):
-            exe = manual_executable(path)
+            exe = manual_executable(path, app_id)
             if str(exe) != game.get('exe'):
                 identifier = hashlib.sha256(os.fsencode(exe)).hexdigest()[:16]
                 game.update(exe=str(exe), source='manual',
@@ -155,56 +156,27 @@ def confirm_physx_download(destination):
 
 
 def download_physx(destination, progress):
-    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as output:
-        pending = Path(output.name)
-        try:
-            with urlopen(PHYSX_URL, timeout=25) as response:
-                server = urlsplit(response.geturl())
-                if server.scheme != 'https' or server.hostname != 'us.download.nvidia.com':
-                    raise RuntimeError('The NVIDIA download was redirected to another server.')
-                for chunk in iter(lambda: response.read(1024 * 1024), b''):
-                    if output.tell() + len(chunk) > PHYSX_SIZE:
-                        raise RuntimeError('The NVIDIA download exceeds the expected size.')
-                    output.write(chunk)
-                    progress(95 * output.tell() // PHYSX_SIZE, 'Downloading from NVIDIA…')
-            output.close()
-            progress(97, 'Checking SHA-256…')
-            if pending.stat().st_size != PHYSX_SIZE or not matches(pending, PHYSX_HASH):
-                raise RuntimeError('The NVIDIA download does not match the verified package.')
-            os.replace(pending, destination)
-            progress(100, 'Package verified.')
-        finally:
-            pending.unlink(missing_ok=True)
+    download_archive(PHYSX_URL, destination, PHYSX_SIZE, PHYSX_HASH, progress)
 
 
 def find_physx_package(state):
-    cache = USER_DIR / '.cache/winetricks/physx' / PHYSX_NAME
-    local = state / PHYSX_NAME
-    return next((candidate for candidate in (local, cache) if matches(candidate, PHYSX_HASH)), None)
+    candidates = (cache_directory() / PHYSX_NAME, state / PHYSX_NAME,
+                  USER_DIR / '.cache/winetricks/physx' / PHYSX_NAME)
+    return next((candidate for candidate in candidates if verified(candidate, PHYSX_SIZE, PHYSX_HASH)), None)
 
 
 def download_physx_with_progress(destination):
-    command = ['zenity', '--progress', f'--title=NVIDIA PhysX {PHYSX_VERSION}',
-               '--text=Connecting to NVIDIA…', '--percentage=0', '--width=440',
-               '--auto-close', '--no-cancel']
-    with subprocess.Popen(command, stdin=subprocess.PIPE, bufsize=0) as dialog:
-        def update(percent, message):
-            try:
-                dialog.stdin.write(f'#{message}\n{percent}\n'.encode())
-            except BrokenPipeError:
-                pass
-
-        try:
-            download_physx(destination, update)
-        except BaseException:
-            if dialog.poll() is None:
-                dialog.terminate()
-            raise
+    with progress_dialog(f'NVIDIA PhysX {PHYSX_VERSION}') as update:
+        download_physx(destination, update)
 
 
 def prepare_physx_package(state):
-    destination = state / PHYSX_NAME
-    if find_physx_package(state) is None and confirm_physx_download(destination):
+    destination = cache_directory() / PHYSX_NAME
+    existing = find_physx_package(state)
+    if existing is not None:
+        if existing != destination:
+            import_archive(existing, destination, PHYSX_SIZE, PHYSX_HASH)
+    elif confirm_physx_download(destination):
         download_physx_with_progress(destination)
 
 
@@ -314,6 +286,12 @@ def install_release(bundle, state, layout, alice, manifest, patches):
     patches = [patch for patch in patches if patch.app_id in games]
     for patch in patches:
         games[patch.app_id].setdefault('patches', []).append(patch.launch_settings())
+    if not (bundle / 'runtime/batman_rrb.py').is_file():
+        for game in merged.values():
+            if any(patch.get('environment', {}).get('DECK_PHYSICS_RRB_NATIVE') == '1'
+                   for patch in game.get('patches', ())):
+                raise ValueError(f'{game["name"]} needs runtime components absent from this installer. '
+                                 'The existing installation is still active.')
     encoded = json.dumps({**layout, 'games': merged}, sort_keys=True)
     identifier = hashlib.sha256((encoded + json.dumps(manifest, sort_keys=True)).encode()).hexdigest()
     release = state / ('release-' + identifier[:16])
@@ -347,6 +325,26 @@ def install_release(bundle, state, layout, alice, manifest, patches):
     return state / 'current/run'
 
 
+def set_steam_launch(steam, state, app_id, enable):
+    restart = steam_running()
+    if restart:
+        message = ('Deck Physics needs to close and reopen Steam to change this game’s launch options. '
+                   'Close any running games before continuing.')
+        result = subprocess.run(['kdialog', '--title', 'Deck Physics', '--yes-label', 'Restart Steam',
+                                 '--no-label', 'Cancel', '--yesno', message], check=False)
+        if result.returncode == 1:
+            return
+        result.check_returncode()
+    changed = configure_steam(steam, state, app_id, enable, allow_restart=restart)
+    if enable:
+        message = 'Deck Physics is enabled in Steam for this game.'
+    elif changed:
+        message = 'The previous Steam launch options were restored.'
+    else:
+        message = 'This game has no Deck Physics launch options to restore.'
+    subprocess.run(['kdialog', '--title', 'Deck Physics', '--msgbox', message], check=False)
+
+
 def main():
     missing = [name for name in ('bwrap', '7z', 'kdialog', 'zenity') if not shutil.which(name)]
     if missing:
@@ -357,7 +355,10 @@ def main():
     with (STATE / 'install.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         catalog = layout['games']
-        prepare_physx_package(STATE)
+        try:
+            prepare_physx_package(STATE)
+        except (OSError, RuntimeError) as error:
+            subprocess.run(['kdialog', '--error', f'{error}\n\nUse Download package to try again.'], check=False)
         saved = read_installed_layout(STATE / 'current')
         choices = choose_launch_options(saved, catalog, BUNDLE / 'patches', LAUNCH_OPTIONS,
                                         PHYSX_VERSION, lambda: find_physx_package(STATE),
@@ -365,17 +366,25 @@ def main():
         if choices is None:
             return
         game_choices, selected_patches = choices
+        app_id, = game_choices
+        choice = game_choices[app_id]
+        action = choice.get('action')
         games = configure_games(catalog, game_choices, STATE)
         if not games:
             return
         layout.update(discover_runtime(apps), games=games)
-        processes = [Path(game['exe']).name[:15] for game in games.values()]
+        game = games[app_id]
+        game_processes = [Path(game['exe']).name[:15]]
         if '35140' in games and games['35140']['source'] == 'steam':
-            processes.extend(('BmLauncher.exe', 'BmStartApp.exe'))
-        if subprocess.run(['pgrep', '-x', '|'.join(re.escape(p) for p in processes)],
-                          stdout=subprocess.DEVNULL).returncode == 0:
+            game_processes.extend(('BmLauncher.exe', 'BmStartApp.exe'))
+        if any(next(processes(name), None) is not None for name in game_processes):
             name = next(iter(games.values()))['name']
             raise RuntimeError(f'Close {name} before running setup.')
+        if action and action.startswith('steam-') and game['source'] != 'steam':
+            raise ValueError('Steam launch options are available for the detected Steam game.')
+        if action == 'steam-restore':
+            set_steam_launch(Path(layout['steam']), STATE, app_id, False)
+            return
         detected = {app_id: game['name'] for app_id, game in games.items()}
         with tempfile.TemporaryDirectory(dir=STATE) as temp:
             alice, selected_patches, skipped_batman_patches = prepare_physx(
@@ -389,6 +398,12 @@ def main():
                                 'No games were configured.\n\n' + '\n'.join(skipped)], check=False)
                 return
             launch = install_release(BUNDLE, STATE, layout, alice, manifest, selected_patches)
+        if action == 'steam-enable':
+            set_steam_launch(Path(layout['steam']), STATE, app_id, True)
+            return
+    if action:
+        launch_game(STATE, layout, app_id, action, choice.get('settings', {}))
+        return
 
     option = shlex.quote(str(launch)) + ' %command%'
     game = next(iter(games.values()))

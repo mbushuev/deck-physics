@@ -27,9 +27,36 @@ Setup uses a single installer `.tar.gz`. Get it from the [latest GitHub release]
 5. The setup summary shows the selected game. Copy the command, including `%command%`, and paste it into its **Properties → General → Launch Options**. For a Non-Steam shortcut, paste it into **Properties → Shortcut → Launch Options**.
 6. Launch the game from Steam in Desktop Mode or Gaming Mode. Set **PhysX High** in the game to match the reference tests. Use Steam's performance menu to control its overlay and frame limit. The installer's **Show FPS counter** controls the MangoHud overlay requested by Deck Physics.
 
+All profiles share the NVIDIA package cache at `$XDG_CACHE_HOME/deck-physics/nvidia`
+or `~/.cache/deck-physics/nvidia` when `XDG_CACHE_HOME` is unset. Setup reuses
+verified packages across games. It retries interrupted transfers and keeps
+unfinished downloads in the cache so the next attempt can resume. It
+checks the package size and SHA-256 before using a download.
+**Open NVIDIA cache** opens that folder in the file manager.
+**Open downloaded patches** opens the separate folder for patch archives.
+After cleaning either folder, use **Check package** or **Refresh patches**
+to see which files are still available.
+
 For Alice, **Frame rate** offers **Game default** (about 30 FPS), **60 FPS**, **90 FPS**, and **Uncapped**. The setting applies at launch. VSync and the Steam frame limit still apply.
 
 Run `Install.sh` again to set up another game or change a game’s settings. To return to a standard launch, restore your previous Steam launch options or clear the field if it was empty before setup.
+
+## Launch directly from Deck Physics
+
+Select a detected Steam game or browse to a supported game's folder or executable.
+**Play** applies the selected profile and starts the game. A manually
+selected executable uses its own Proton prefix. For Batman,
+**Play with settings** offers a session resolution and display mode.
+**Run benchmark** starts the built-in Max_A1 camera with the selected
+profile and the game's current PhysX setting.
+
+For a detected Steam game, **Enable in Steam** saves the existing launch
+options and applies the Deck Physics command. If Steam is open, setup
+asks before closing and reopening the client. A game enabled in Steam
+uses the Steam client when launched with **Play**. **Restore Steam launch**
+returns the previous launch options. When there were no options before
+setup, it clears the Deck Physics entry. If you have edited the options
+after enabling Deck Physics, review them in Steam before restoring.
 
 ## Set up a manual copy
 

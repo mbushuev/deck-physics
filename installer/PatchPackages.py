@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -55,6 +56,7 @@ class Patch:
     description: str
     details: str
     requires: tuple
+    conflicts: tuple
     environment: dict
     file_environment: dict
     preload: str | None
@@ -89,11 +91,20 @@ class Patch:
                     with archive.open(name) as source, output.open('xb') as dest:
                         shutil.copyfileobj(source, dest)
         if self.prepare:
+            env = os.environ.copy()
+            env['PYTHONPATH'] = os.pathsep.join(filter(None, (
+                str(Path(__file__).resolve().parent), env.get('PYTHONPATH'),
+            )))
             try:
                 subprocess.run([sys.executable, '-B', str(target / self.prepare),
-                                game['prefix'], game['exe']], cwd=target, check=True)
+                                game['prefix'], game['exe']], cwd=target, env=env, check=True,
+                               stderr=subprocess.PIPE, text=True)
             except subprocess.CalledProcessError as error:
-                raise RuntimeError(f'Could not prepare {self.title}. See the setup output.') from error
+                message = (error.stderr or '').strip()
+                if message:
+                    print(message, file=sys.stderr)
+                detail = message.splitlines()[-1] if message else 'See the setup output.'
+                raise RuntimeError(f'Could not prepare {self.title}. {detail}') from error
         required = list(self.file_environment.values())
         if self.preload:
             required.append(self.preload)
@@ -114,7 +125,7 @@ def read_patch(path):
         source.seek(0)
         sha256 = hashlib.file_digest(source, 'sha256').hexdigest()
     required = {'format', 'id', 'app_id', 'title', 'description'}
-    optional = {'details', 'requires', 'environment', 'file_environment', 'preload', 'prepare',
+    optional = {'details', 'requires', 'conflicts', 'environment', 'file_environment', 'preload', 'prepare',
                 'requires_nvidia_physx', 'replacements'}
     if (not isinstance(info, dict) or not required <= info.keys() <= required | optional
             or type(info['format']) is not int or info['format'] != 1):
@@ -131,6 +142,10 @@ def read_patch(path):
     if not isinstance(requires, list) or any(
             not isinstance(key, str) or not PATCH_ID.fullmatch(key) or key == info['id'] for key in requires):
         raise ValueError('Invalid patch dependencies')
+    conflicts = info.get('conflicts', [])
+    if not isinstance(conflicts, list) or any(
+            not isinstance(key, str) or not PATCH_ID.fullmatch(key) or key == info['id'] for key in conflicts):
+        raise ValueError('Invalid patch conflicts')
     environment = info.get('environment', {})
     file_environment = info.get('file_environment', {})
     if (not isinstance(environment, dict) or not isinstance(file_environment, dict)
@@ -154,7 +169,7 @@ def read_patch(path):
     if not prepare and any('files/' + entry['source'] not in files for entry in replacements):
         raise ValueError('Missing replacement payload')
     return Patch(path, sha256, info['app_id'], info['id'], info['title'], info['description'],
-                 details.strip(), tuple(requires), environment, file_environment, preload, prepare,
+                 details.strip(), tuple(requires), tuple(conflicts), environment, file_environment, preload, prepare,
                  requires_nvidia_physx, replacements)
 
 
@@ -194,6 +209,12 @@ def validate_selection(patches, selected):
     for key, patch in patches.items():
         if key not in selected:
             continue
+        for conflict in patch.conflicts:
+            conflict_key = f'{patch.app_id}:{conflict}'
+            if conflict_key in selected:
+                other = patches.get(conflict_key)
+                name = other.title if other else conflict
+                raise ValueError(f'Choose either {patch.title} or {name}.')
         for required in patch.requires:
             dependency_key = f'{patch.app_id}:{required}'
             if dependency_key not in selected:
