@@ -99,7 +99,7 @@ jobs:
           notes="$RUNNER_TEMP/deck-physics-release-notes.md"
           {
             printf '![Deck Physics %s release poster](%s/%s?raw=true)\n\n' "$version" "$tag_tree" "$poster"
-            cat "docs/release-notes/$version.md"
+            sed "s#](\.\./#]($tag_tree/docs/#g" "docs/release-notes/$version.md"
             printf '\n[Installation guide](%s/docs/installation.md) · [Tested compatibility](%s/docs/compatibility/README.md)\n' "$tag_tree" "$tag_tree"
           } > "$notes"
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Deck Physics $version" --notes-file "$notes" \
