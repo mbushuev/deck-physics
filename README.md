@@ -1,10 +1,10 @@
-[![Deck Physics 0.3.1](.github/artwork/releases/deck-physics-0.3.1.svg)](https://github.com/mbushuev/deck-physics/releases/latest)
+[![Deck Physics 0.3.2](.github/artwork/releases/deck-physics-0.3.2.svg)](https://github.com/mbushuev/deck-physics/releases/latest)
 
 [![Download Installer](docs/media/download-installer.svg)](https://github.com/mbushuev/deck-physics/releases/latest/download/DeckPhysics-Installer.tar.gz)
 
 Deck Physics sets up performance profiles for classic games on Steam Deck. Configure launch options and optional performance and battery patches for each game.
 
-**Latest release [0.3.1](https://github.com/mbushuev/deck-physics/releases/tag/v0.3.1)** · [Installation](docs/installation.md) · [Tested compatibility](docs/compatibility/README.md) · [Build from source](docs/build.md) · [Changelog](CHANGELOG.md)
+**Latest release [0.3.2](https://github.com/mbushuev/deck-physics/releases/tag/v0.3.2)** · [Installation](docs/installation.md) · [Tested compatibility](docs/compatibility/README.md) · [Build from source](docs/build.md) · [Changelog](CHANGELOG.md)
 
 ## Quick start
 

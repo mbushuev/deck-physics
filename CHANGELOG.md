@@ -2,7 +2,8 @@
 
 ## [0.3.2](docs/release-notes/0.3.2.md)
 
-- Add the optional Pepper Grinder Smoke patch to the Alice patch browser. Setup builds its opacity texture from the installed game. The renderer comes from the selected Proton.
+- Add **Pepper Grinder Smoke** to the optional patches for *Alice: Madness Returns*. Setup builds the opacity texture from the game files and uses DXVK from the selected Proton.
+- At the lava checkpoint on Steam Deck OLED with Proton 11.0-3 and PhysX High, dense smoke reached **48.35 FPS**, up from **40.14–41.09 FPS** in two stock runs. The slowest full second rose from **36 to 45 FPS** during sustained fire.
 
 ## [0.3.1](docs/release-notes/0.3.1.md)
 
