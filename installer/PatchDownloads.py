@@ -32,7 +32,7 @@ def fetch(relative, limit):
 
 def catalog_entries(app_id):
     name = 'catalog.json'
-    if app_id == '35140':
+    if app_id in ('35140', '19680'):
         try:
             return read_catalog(fetch('catalog-v2.json', MAX_CATALOG), app_id)
         except HTTPError as error:

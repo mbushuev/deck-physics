@@ -1,9 +1,13 @@
 # Changelog
 
+## 0.3.2
+
+- Add the optional Pepper Grinder Smoke patch to the Alice patch browser. Setup builds its opacity texture from the installed game. The renderer comes from the selected Proton.
+
 ## [0.3.1](docs/release-notes/0.3.1.md)
 
 - Install the optional Batman Physics Performance profile from the patch browser.
-- Fetch and verify the profile’s own bridge only when setting up that patch.
+- Fetch and verify the profileвЂ™s own bridge only when setting up that patch.
 
 ## [0.3.0](docs/release-notes/0.3.0.md)
 

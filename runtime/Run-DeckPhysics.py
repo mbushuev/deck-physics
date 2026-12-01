@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ import tempfile
 import batman_rrb
 from alice_bridge_patch import patch_null_host_free
 from patch_replacements import original_file, replacement_file, validate_replacements
-from proton_compatibility import RUNTIME, STEAM, select_bridge_proton
+from proton_compatibility import ALICE_STOCK_NTDLL, RUNTIME, STEAM, bridge_compatible, select_bridge_proton
 
 
 BASE = Path(__file__).resolve().parent
@@ -75,6 +76,8 @@ def launch(command, work, app_id, layout):
         launch_env['STEAM_COMPAT_DATA_PATH'] = str(prefix)
 
     log_path = RELEASE / f'launch-{app_id}.log'
+    smoke = app_id == '19680' and any(patch['id'] == 'pepper-grinder-smoke' for patch in game.get('patches', ()))
+    native_alice = False
     selected = None
     proton = None
     if (len(runtime_indices) == len(proton_indices) == 1
@@ -82,8 +85,11 @@ def launch(command, work, app_id, layout):
             and Path(command[runtime_indices[0]]).resolve().parent.name == RUNTIME.parent.name):
         pi = proton_indices[0]
         selected = Path(command[pi]).resolve().parent
-        proton = select_bridge_proton(selected, Path(layout.get('steam', STEAM)), layout.get('proton'))
+        native_alice = smoke and bridge_compatible(selected, ALICE_STOCK_NTDLL)
+        proton = selected if native_alice else select_bridge_proton(selected, Path(layout.get('steam', STEAM)), layout.get('proton'))
     if proton is None:
+        if smoke:
+            raise ValueError('Pepper Grinder Smoke requires a Proton build compatible with GPU PhysX.')
         if full_batman:
             raise ValueError('Batman Physics Performance requires a Proton build compatible with the GPU bridge.')
         message = ('Deck Physics found no Wine build matching the GPU bridge for this Steam launch. '
@@ -130,7 +136,8 @@ def launch(command, work, app_id, layout):
     mount += ['--overlay-src', str(bridge / unix.name),
               '--overlay-src', str(proton / 'files/lib/wine' / unix.name),
               '--ro-overlay', str(unix)]
-    bind_file(mount, direct / 'wine/x86_64-unix/ntdll.so', unix / 'ntdll.so')
+    if not native_alice:
+        bind_file(mount, direct / 'wine/x86_64-unix/ntdll.so', unix / 'ntdll.so')
 
     env = {key: value for key, value in launch_env.items()
            if not key.startswith(('ARKHAM_', 'BATMA_', 'ALICE_', 'ZLUDA', 'PROTON_LOG'))}
@@ -167,6 +174,15 @@ def launch(command, work, app_id, layout):
         physx = BASE.parent / 'input'
         overlay = work / 'game-dll'
         overlay.mkdir()
+        if smoke:
+            proxy = BASE / 'patches/19680/pepper-grinder-smoke/d3d9.dll'
+            renderer = selected / 'files/lib/wine/dxvk/i386-windows/d3d9.dll'
+            if not renderer.is_file():
+                raise ValueError("The selected Proton does not contain 32-bit DXVK for Alice.")
+            # Resolve the selected renderer before mounting any alternative Wine tree.
+            shutil.copyfile(renderer, overlay / 'alice_dxvk_d3d9.dll')
+            shutil.copyfile(proxy, overlay / 'd3d9.dll')
+            env['WINEDLLOVERRIDES'] += ';d3d9=n,b'
         for name in ('physx-runtime/alice2/PhysXCore.dll', 'PhysXDevice.dll',
                      'physx-runtime/common/cudart32_65.dll'):
             dll = physx / name

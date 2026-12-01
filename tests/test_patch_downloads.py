@@ -46,6 +46,12 @@ class PatchDownloadsTest(unittest.TestCase):
             return json.dumps({'format': 1, 'games': self.entries}).encode()
         return self.payloads[path]
 
+    def test_alice_fetches_the_smoke_aware_catalog(self):
+        from PatchDownloads import catalog_entries
+        with patch('PatchDownloads.fetch', return_value=b'{"format":1,"games":{}}') as fetch:
+            self.assertEqual(catalog_entries('19680'), [])
+        self.assertEqual(fetch.call_args.args[0], 'catalog-v2.json')
+
     def test_download_scopes_to_selected_game_and_appears_in_patch_list(self):
         self.publish('50130', 'gpu-clothing', archive('50130', 'gpu-clothing'))
         self.publish('19680', 'other', archive('19680', 'other'))

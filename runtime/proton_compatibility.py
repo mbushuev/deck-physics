@@ -34,11 +34,21 @@ def installed_protons(apps):
                 yield directory.resolve()
 
 
-def bridge_compatible(proton):
+# Alice can use this Valve build's stock Unix ntdll with the existing CUDA bridge.
+ALICE_STOCK_NTDLL = {
+    'x86_64-unix/ntdll.so': '1d2efcee8abe666244634ab1d668b762f4fb50422f0db702ebd900f103912e63',
+    'x86_64-windows/ntdll.dll': '59a2a938048672b2f1d396f0140c67f278dfd702a1dff108957cc946f3567dfc',
+    'i386-windows/ntdll.dll': '0312a9c44f06fd4a251e1be5b8ded4b94b23c47ebe9f3e5e1f6db46e6edecf1c',
+}
+
+
+def bridge_compatible(proton, signatures=None):
+    if signatures is None:
+        signatures = WINE_ABI
     if not (proton / 'proton').is_file():
         return False
     try:
-        for relative, expected in WINE_ABI.items():
+        for relative, expected in signatures.items():
             with (proton / 'files/lib/wine' / relative).open('rb') as file:
                 if file_digest(file, 'sha256').hexdigest() != expected:
                     return False
