@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.2
+## [0.3.2](docs/release-notes/0.3.2.md)
 
 - Add the optional Pepper Grinder Smoke patch to the Alice patch browser. Setup builds its opacity texture from the installed game. The renderer comes from the selected Proton.
 
