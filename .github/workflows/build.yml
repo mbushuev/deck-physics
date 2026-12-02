@@ -26,6 +26,10 @@ jobs:
       sources_id: ${{ steps.sources.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install the 32-bit Windows C compiler
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686
+      - name: Run installer tests
+        run: python3 -m unittest discover -s tests -q
       - name: Build the installer and corresponding sources
         id: package
         run: |

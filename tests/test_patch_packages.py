@@ -223,13 +223,13 @@ class PatchPackagesTest(unittest.TestCase):
         alice = {'example.dll': self.root / 'example.dll'}
         with (patch.object(INSTALLER, 'find_physx_package', return_value=archive) as find,
               patch.object(INSTALLER, 'accept_nvidia_terms', return_value=True) as terms,
-              patch.object(INSTALLER, 'extract_alice_files', return_value=alice) as extract,
+              patch.object(INSTALLER, 'extract_profile_files', return_value=alice) as extract,
               patch.object(INSTALLER, 'install_batman_physx') as install):
             self.assertEqual(INSTALLER.prepare_physx([], layout, self.root, self.root, selected),
                              (alice, selected, False))
         find.assert_called_once_with(self.root)
         terms.assert_called_once_with(archive, self.root)
-        extract.assert_called_once_with(archive, self.root)
+        extract.assert_called_once_with(archive, self.root, INSTALLER.ALICE_FILES)
         install.assert_called_once_with(archive, layout, Path('game-prefix'), self.root)
         self.assertEqual(set(layout['games']), {'35140', '19680'})
 

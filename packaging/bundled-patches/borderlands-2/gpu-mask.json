@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "id": "gpu-mask",
+  "app_id": "49520",
+  "title": "Six-CU graphics mask",
+  "description": "Limits graphics shaders to six compute units.",
+  "details": "Limits RADV graphics shaders to six of the Deck's eight compute units. The physics queue can use all eight. The Borderlands 2 benchmark ran faster with this option off on Steam Deck OLED.",
+  "environment": {
+    "AMD_CU_MASK": "0x3f"
+  }
+}

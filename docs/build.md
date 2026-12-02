@@ -1,6 +1,6 @@
 # Build the Steam Deck installer
 
-Use a Linux x86-64 build host with Python 3.9 or later, a C compiler, and a GNU-compatible linker. See the [installation requirements](installation.md#requirements) for the Steam Deck environment.
+Use a Linux x86-64 build host with Python 3.9 or later, a C compiler, a GNU-compatible linker and the 32-bit MinGW-w64 C compiler (`i686-w64-mingw32-gcc`). See the [installation requirements](installation.md#requirements) for the Steam Deck environment.
 
 From the root of a clean checkout, run the builder.
 
@@ -8,7 +8,7 @@ From the root of a clean checkout, run the builder.
 python3 packaging/Build-DeckPhysics.py
 ```
 
-The builder downloads the pinned [Proton-ZLUDA release asset][release] and verifies the archive and each selected runtime file against [the input manifest](../packaging/upstream.json). Use `--proton ../inputs/Proton-ZLUDA.tar.gz` to build with a local copy of the same asset. It compiles the HIP wait library from `packaging/native/hip-wait-startup.c` and uses `packaging/bundled-patches/` to create the optional game patch files. The launcher checks the Wine ABI in the Steam-selected tool and can use a complete compatible Proton installation already on the Deck for that session. The checked Wine components are listed in \`runtime/proton_compatibility.py\`. Validate any new Wine target with the corresponding bridge before adding its fingerprints. PhysX binaries are installed locally on the Deck.
+The builder downloads the pinned [Proton-ZLUDA release asset][release] and verifies the archive and each selected runtime file against [the input manifest](../packaging/upstream.json). Use `--proton ../inputs/Proton-ZLUDA.tar.gz` to build with a local copy of the same asset. It compiles the HIP wait library from `packaging/native/hip-wait-startup.c` and uses `packaging/bundled-patches/` to create the optional game patch files. The launcher checks the Wine ABI in the Steam-selected tool and can use a complete compatible Proton installation already on the Deck for that session. The checked Wine components are listed in `runtime/proton_compatibility.py`. Validate any new Wine target with the corresponding bridge before adding its fingerprints. PhysX binaries are installed locally on the Deck.
 
 ## Versions and releases
 
@@ -28,7 +28,7 @@ To build the corresponding source archive on its own, run `python3 packaging/Bui
 
 A `.deckphysx.zip` file in `patches/<game>/` contains `patch.json` and an optional `files/` payload. Each archive describes one patch for one Steam App ID.
 
-Deck Physics bundles the graphics mask and blocking GPU waits. Additional patch downloads can ship as a versioned per-game ZIP with a `patches/<game>/` directory. Document the supported game version and prerequisites, then follow the [patch installation steps](installation.md#add-your-own-patches).
+Deck Physics bundles the graphics mask, blocking GPU waits, and the Borderlands 2 performance patch. The builder also compiles the Borderlands 2 intro control from `packaging/native/borderlands-intro.c`. The control uses the video decoder installed with the game. Additional patch downloads can ship as a versioned per-game ZIP with a `patches/<game>/` directory. Document the supported game version and prerequisites, then follow the [patch installation steps](installation.md#add-your-own-patches).
 
 ```json
 {

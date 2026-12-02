@@ -11,9 +11,10 @@ import sys
 import tempfile
 
 import batman_rrb
+import borderlands
 from alice_bridge_patch import patch_null_host_free
 from patch_replacements import original_file, replacement_file, validate_replacements
-from proton_compatibility import ALICE_STOCK_NTDLL, RUNTIME, STEAM, bridge_compatible, select_bridge_proton
+from proton_compatibility import STOCK_NTDLL, RUNTIME, STEAM, bridge_compatible, select_bridge_proton
 
 
 BASE = Path(__file__).resolve().parent
@@ -53,12 +54,15 @@ def launch(command, work, app_id, layout):
     game = layout['games'][app_id]
     options = game.get('launch_options', layout.get('launch_options', {}))
     batman = app_id == '35140'
+    bl2 = app_id == '49520'
     full_batman = batman_rrb.select(BASE, app_id, game)
     manual = game.get('source') == 'manual'
     executable = Path(game['exe'])
     allowed = {executable}
     if batman and not manual:
         allowed.update(executable.with_name(name) for name in ('BmLauncher.exe', 'BmStartApp.exe'))
+    if bl2 and not manual:
+        allowed.add(executable.with_name('Launcher.exe'))
     runtime_indices = [i for i, arg in enumerate(command) if Path(arg).name == RUNTIME.name]
     proton_indices = [i for i, arg in enumerate(command) if Path(arg).name == 'proton']
     game_indices = [i for i, arg in enumerate(command) if Path(arg).suffix.lower() == '.exe'
@@ -77,7 +81,7 @@ def launch(command, work, app_id, layout):
 
     log_path = RELEASE / f'launch-{app_id}.log'
     smoke = app_id == '19680' and any(patch['id'] == 'pepper-grinder-smoke' for patch in game.get('patches', ()))
-    native_alice = False
+    native_ntdll = False
     selected = None
     proton = None
     if (len(runtime_indices) == len(proton_indices) == 1
@@ -85,9 +89,11 @@ def launch(command, work, app_id, layout):
             and Path(command[runtime_indices[0]]).resolve().parent.name == RUNTIME.parent.name):
         pi = proton_indices[0]
         selected = Path(command[pi]).resolve().parent
-        native_alice = smoke and bridge_compatible(selected, ALICE_STOCK_NTDLL)
-        proton = selected if native_alice else select_bridge_proton(selected, Path(layout.get('steam', STEAM)), layout.get('proton'))
+        native_ntdll = (smoke or bl2) and bridge_compatible(selected, STOCK_NTDLL)
+        proton = selected if native_ntdll else select_bridge_proton(selected, Path(layout.get('steam', STEAM)), layout.get('proton'))
     if proton is None:
+        if bl2:
+            raise ValueError('Borderlands 2 requires a Proton build compatible with the GPU PhysX bridge.')
         if smoke:
             raise ValueError('Pepper Grinder Smoke requires a Proton build compatible with GPU PhysX.')
         if full_batman:
@@ -136,7 +142,7 @@ def launch(command, work, app_id, layout):
     mount += ['--overlay-src', str(bridge / unix.name),
               '--overlay-src', str(proton / 'files/lib/wine' / unix.name),
               '--ro-overlay', str(unix)]
-    if not native_alice:
+    if not native_ntdll:
         bind_file(mount, direct / 'wine/x86_64-unix/ntdll.so', unix / 'ntdll.so')
 
     env = {key: value for key, value in launch_env.items()
@@ -170,7 +176,10 @@ def launch(command, work, app_id, layout):
             replacements[target] = replacement_file(entry, root)
         env.update(patch['environment'])
         env.update({key: str(path) for key, path in files.items()})
-    if app_id == '19680':
+    if bl2:
+        borderlands.configure_engine(executable, prefix, work, mount)
+        borderlands.configure_graphics(env)
+    if bl2 or app_id == '19680':
         physx = BASE.parent / 'input'
         overlay = work / 'game-dll'
         overlay.mkdir()
@@ -183,7 +192,10 @@ def launch(command, work, app_id, layout):
             shutil.copyfile(renderer, overlay / 'alice_dxvk_d3d9.dll')
             shutil.copyfile(proxy, overlay / 'd3d9.dll')
             env['WINEDLLOVERRIDES'] += ';d3d9=n,b'
-        for name in ('physx-runtime/alice2/PhysXCore.dll', 'PhysXDevice.dll',
+        if bl2:
+            borderlands.configure_movie(executable, BASE, overlay)
+        core = 'borderlands2' if bl2 else 'alice2'
+        for name in (f'physx-runtime/{core}/PhysXCore.dll', 'PhysXDevice.dll',
                      'physx-runtime/common/cudart32_65.dll'):
             dll = physx / name
             os.link(dll, overlay / dll.name)

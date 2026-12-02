@@ -10,8 +10,10 @@ from time import monotonic, sleep
 from SteamLaunch import enabled_in_steam, steam_running
 
 BATMAN = '35140'
+BORDERLANDS = '49520'
 GAME_EXECUTABLES = {
     BATMAN: 'Binaries/ShippingPC-BmGame.exe',
+    BORDERLANDS: 'Binaries/Win32/Borderlands2.exe',
     '19680': 'Binaries/Win32/AliceMadnessReturns.exe',
     '50130': 'pc/mafia2.exe',
 }
@@ -24,6 +26,8 @@ BATMAN_BENCHMARK = (
 def game_arguments(app_id, action, settings):
     if action == 'play':
         return []
+    if app_id == BORDERLANDS and action == 'benchmark':
+        return ['Benchmark', '-benchmark', '-nostartupmovies', '-forcelogflush']
     if app_id != BATMAN:
         raise ValueError('This launch mode is available for Batman only.')
     if action == 'benchmark':
@@ -57,7 +61,7 @@ def direct_launch(state, layout, app_id, action, settings):
     prefix.mkdir(mode=0o700, parents=True, exist_ok=True)
     manual = game.get('source') == 'manual'
     steam_id = '0' if manual else app_id
-    install = exe.parent if manual else exe.parents[2 if app_id == '19680' else 1]
+    install = exe.parent if manual else exe.parents[len(Path(GAME_EXECUTABLES[app_id]).parts) - 1]
     env = os.environ.copy()
     env.update(STEAM_COMPAT_CLIENT_INSTALL_PATH=layout['steam'], STEAM_COMPAT_DATA_PATH=str(prefix),
                STEAM_COMPAT_INSTALL_PATH=str(install), STEAM_COMPAT_TOOL_PATHS=f'{proton}:{runtime.parent}',
@@ -79,8 +83,10 @@ def direct_launch(state, layout, app_id, action, settings):
 def launch_game(state, layout, app_id, action, settings):
     game = layout['games'][app_id]
     if game.get('source') == 'steam' and (steam := shutil.which('steam')):
-        if action == 'play' and enabled_in_steam(Path(layout['steam']), state, app_id):
-            subprocess.Popen([steam, '-applaunch', app_id], stdin=subprocess.DEVNULL,
+        via_steam = action == 'play' or (app_id == BORDERLANDS and action == 'benchmark')
+        if via_steam and enabled_in_steam(Path(layout['steam']), state, app_id):
+            arguments = game_arguments(app_id, action, settings)
+            subprocess.Popen([steam, '-applaunch', app_id, *arguments], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             return
         if not steam_running():

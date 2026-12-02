@@ -23,7 +23,7 @@ Setup uses a single installer `.tar.gz`. Get it from the [latest GitHub release]
 1. Close the game you want to set up. In Desktop Mode, extract the installer `.tar.gz` and run `Install.sh` from the extracted folder. From Konsole in that folder, run `./Install.sh`.
 2. Choose **Download Package** to download the official **NVIDIA PhysX 9.23.1019** package (about 29 MB). The prompt shows the destination, and the progress window shows the download and SHA-256 verification. Setup reuses a verified local copy when available.
 3. The top of the setup window shows the package status and the path to the verified copy. Use **Check package** to verify it again or **Download package** when a verified copy is missing. The **Supported games** list shows every available profile and marks installations found in the Steam library. Select a game to review its **Launch options** and **Patches**. **Skip intro videos** and **Show FPS counter** start enabled on first setup. New patches start unchecked. Click **Set Up Game** to apply the settings and patches for the selected game.
-4. Setup checks for the package if Alice or any selected Batman patch needs files that are missing. Review the license prompt when shown. If you chose **Skip Package**, setup leaves out the parts that still need it.
+4. Setup checks for the package if the selected game or patch needs NVIDIA files that are missing. Review the license prompt when shown. If you chose **Skip Package**, setup leaves out the parts that still need it.
 5. The setup summary shows the selected game. Copy the command, including `%command%`, and paste it into its **Properties → General → Launch Options**. For a Non-Steam shortcut, paste it into **Properties → Shortcut → Launch Options**.
 6. Launch the game from Steam in Desktop Mode or Gaming Mode. Set **PhysX High** in the game to match the reference tests. Use Steam's performance menu to control its overlay and frame limit. The installer's **Show FPS counter** controls the MangoHud overlay requested by Deck Physics.
 
@@ -48,7 +48,7 @@ Select a detected Steam game or browse to a supported game's folder or executabl
 selected executable uses its own Proton prefix. For Batman,
 **Play with settings** offers a session resolution and display mode.
 **Run benchmark** starts the built-in Max_A1 camera with the selected
-profile and the game's current PhysX setting.
+profile and the game's current PhysX setting. For Borderlands 2, **Run benchmark** starts the built-in benchmark map with the selected profile and PhysX High.
 
 For a detected Steam game, **Enable in Steam** saves the existing launch
 options and applies the Deck Physics command. If Steam is open, setup
@@ -67,7 +67,7 @@ Each manual executable gets a separate Proton prefix for Deck Physics. Saves sto
 
 ## Optional game patches
 
-The installer includes two optional patches for each game profile.
+The installer includes the six-CU graphics mask and blocking GPU waits for the supported profiles. For Borderlands 2, select **Borderlands 2 Physics Performance** on its own to use the [tested benchmark configuration](compatibility/borderlands-2.md).
 
 - **Six-CU graphics mask** limits graphics shaders to six compute units. Physics compute can still use all eight.
 - **Blocking GPU waits** lets the CPU sleep while waiting for GPU work, which can reduce power draw.

@@ -5,8 +5,9 @@
 | [Batman: Arkham Asylum GOTY](batman-arkham-asylum-goty.md) | 35140 | Steam library | **82.63 FPS** in the built-in benchmark with the graphics mask |
 | [Alice: Madness Returns](alice-madness-returns.md) | 19680 | Steam library and Non-Steam shortcut | **77.05 FPS** in a Ruin encounter with the graphics mask |
 | [Mafia II Classic](mafia-ii-classic.md) | 50130 | Steam library | **76.7 FPS** in the built-in benchmark with GPU Clothing and accelerated render packing |
+| [Borderlands 2](borderlands-2.md) | 49520 | Windows Steam installation on Proton 11.0-3 | **63.34 FPS** in the Steam benchmark with the installed patch, with a five-second low of 55.0 FPS |
 
-Startup validation used SteamOS 3.9.5 in Desktop Mode with Valve Proton 11.0-2e and Steam Linux Runtime 4. Batman and Alice reached the title screen with intro skipping and the FPS counter enabled, then again with both settings disabled. The FPS values are averages from separate development tests with PhysX High. Each game page records the scene, settings, and patch configuration.
+Startup validation for Batman, Alice and Mafia II used SteamOS 3.9.5 in Desktop Mode with Valve Proton 11.0-2e and Steam Linux Runtime 4. Batman and Alice reached the title screen with intro skipping and the FPS counter enabled, then again with both settings disabled. The FPS values are averages from separate development tests with PhysX High. Each game page records the scene, settings, and patch configuration.
 
 The installer configures the profiles listed here. Other titles may work with the upstream compatibility stack and have yet to be validated on Deck.
 

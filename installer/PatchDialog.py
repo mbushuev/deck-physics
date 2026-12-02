@@ -8,7 +8,7 @@ from subprocess import Popen, SubprocessError
 from zipfile import BadZipFile
 
 from NvidiaPackages import cache_directory
-from GameActions import BATMAN, GAME_EXECUTABLES
+from GameActions import BATMAN, BORDERLANDS, GAME_EXECUTABLES
 from PatchDownloads import download_patches
 from PatchPackages import discover_patches, validate_selection
 
@@ -606,7 +606,8 @@ class PatchDialog:
                 button.set_visible(bool(steam_game))
                 button.set_sensitive(bool(steam_game and (action == 'steam-restore' or not error)))
             else:
-                button.set_visible(action == 'play' or app_id == BATMAN)
+                button.set_visible(action == 'play' or app_id == BATMAN or
+                                   (app_id == BORDERLANDS and action == 'benchmark'))
                 button.set_sensitive(ready and not error)
         return ready and not error
 

@@ -111,6 +111,17 @@ def build_bundled_patches(stage, work):
                                  compress_type=ZIP_DEFLATED)
 
 
+def build_borderlands_intro(stage):
+    source = PACKAGING / 'native/borderlands-intro.c'
+    exports = source.with_suffix('.def')
+    for path in (source, exports):
+        shutil.copy2(path, stage / path.relative_to(SOURCE))
+    subprocess.run(['i686-w64-mingw32-gcc', '-std=c11', '-O2', '-shared', '-s',
+                    '-Wl,--no-insert-timestamp,--image-base,0x6bd00000',
+                    '-o', str(stage / 'runtime/borderlands-intro.dll'),
+                    str(source), str(exports), '-lxinput9_1_0'], check=True)
+
+
 def build(proton, output, version):
     pins = json.loads((PACKAGING / 'upstream.json').read_text())
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
@@ -138,6 +149,7 @@ def build(proton, output, version):
         with proton.open('rb') as stream:
             collect(stream, pins['files'], stage)
         build_bundled_patches(stage, Path(work))
+        build_borderlands_intro(stage)
 
         runtime = stage / 'runtime'
         manifest = {path.relative_to(stage).as_posix(): sha256(path)

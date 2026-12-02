@@ -49,6 +49,22 @@ class GameActionsTest(unittest.TestCase):
             actions.launch_game(self.root, self.layout, '19680', 'play', {})
         self.assertEqual(launch.call_args.args[0], ['/usr/bin/steam', '-applaunch', '19680'])
 
+    def test_borderlands_benchmark_opens_the_game_map(self):
+        self.assertEqual(actions.game_arguments('49520', 'benchmark', {}),
+                         ['Benchmark', '-benchmark', '-nostartupmovies', '-forcelogflush'])
+
+    def test_borderlands_benchmark_uses_steam_when_enabled(self):
+        self.game['source'] = 'steam'
+        self.layout['games']['49520'] = self.game
+        with (patch.object(actions.shutil, 'which', return_value='/usr/bin/steam'),
+              patch.object(actions, 'enabled_in_steam', return_value=True),
+              patch.object(actions.subprocess, 'Popen') as launch):
+            actions.launch_game(self.root, self.layout, '49520', 'benchmark', {})
+        self.assertEqual(launch.call_args.args[0], [
+            '/usr/bin/steam', '-applaunch', '49520',
+            'Benchmark', '-benchmark', '-nostartupmovies', '-forcelogflush',
+        ])
+
     def test_batman_settings_and_benchmark_args(self):
         self.assertEqual(actions.game_arguments('35140', 'play-settings',
                                                {'resolution':'1280x720','display':'windowed'}),

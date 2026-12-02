@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0](docs/release-notes/0.4.0.md)
+
+- Add a Borderlands 2 profile with GPU PhysX High, an FPS counter, startup logo skipping and **Start** or **Escape** to skip the opening cinematic.
+- Add a one-click built-in benchmark and the **Borderlands 2 Physics Performance** patch. The patch keeps all eight Deck compute units available for graphics and physics.
+- The installed patch averaged **63.34 FPS** in a Steam Deck OLED benchmark run. The slowest second averaged **51 FPS**.
+
 ## [0.3.2](docs/release-notes/0.3.2.md)
 
 - Add **Pepper Grinder Smoke** to the optional patches for *Alice: Madness Returns*. Setup builds the opacity texture from the game files and uses DXVK from the selected Proton.

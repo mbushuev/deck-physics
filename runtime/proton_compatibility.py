@@ -34,8 +34,8 @@ def installed_protons(apps):
                 yield directory.resolve()
 
 
-# Alice can use this Valve build's stock Unix ntdll with the existing CUDA bridge.
-ALICE_STOCK_NTDLL = {
+# Profiles tested with the stock Unix ntdll can use this Valve build directly.
+STOCK_NTDLL = {
     'x86_64-unix/ntdll.so': '1d2efcee8abe666244634ab1d668b762f4fb50422f0db702ebd900f103912e63',
     'x86_64-windows/ntdll.dll': '59a2a938048672b2f1d396f0140c67f278dfd702a1dff108957cc946f3567dfc',
     'i386-windows/ntdll.dll': '0312a9c44f06fd4a251e1be5b8ded4b94b23c47ebe9f3e5e1f6db46e6edecf1c',

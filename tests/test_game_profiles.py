@@ -34,7 +34,7 @@ class GameProfilesTest(unittest.TestCase):
 
     def test_catalog_is_visible_without_games_or_proton(self):
         apps, layout = INSTALLER.discover(self.root / 'Steam')
-        self.assertEqual(set(layout['games']), {'35140', '19680', '50130'})
+        self.assertEqual(set(layout['games']), {'35140', '19680', '50130', '49520'})
         self.assertTrue(all(set(game) == {'name'} for game in layout['games'].values()))
         self.assertEqual(INSTALLER.discover_runtime(apps), {'proton': None, 'runtime': None})
 

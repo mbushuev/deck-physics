@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "borderlands-2-physics-performance",
+  "app_id": "49520",
+  "title": "Borderlands 2 Physics Performance",
+  "description": "Uses the full Steam Deck GPU for graphics and PhysX High.",
+  "details": "Uses all eight compute units for graphics and GPU PhysX with no inherited compute-unit masks. Keeps automatic clocks and the game's effects. Setup uses the shared NVIDIA PhysX package and the installed Deck Physics bridge. The reference benchmark used the Windows Steam build and Valve Proton 11.0-3.",
+  "conflicts": [
+    "gpu-mask",
+    "blocking-wait"
+  ],
+  "environment": {
+    "DECK_PHYSICS_BORDERLANDS_FULL_GPU": "1"
+  }
+}

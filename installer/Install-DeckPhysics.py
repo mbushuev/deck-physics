@@ -33,6 +33,7 @@ GAMES = {
     '35140': ('Batman: Arkham Asylum GOTY Edition', GAME_EXECUTABLES['35140']),
     '19680': ('Alice: Madness Returns', GAME_EXECUTABLES['19680']),
     '50130': ('Mafia II (Classic)', GAME_EXECUTABLES['50130']),
+    '49520': ('Borderlands 2', GAME_EXECUTABLES['49520']),
 }
 LAUNCH_OPTIONS = {
     'skip_startup_movies': (True, 'Skip intro videos', 'Skip videos before the main menu.'),
@@ -55,6 +56,14 @@ ALICE_FILES = {
         'physx-runtime/common/cudart32_65.dll',
         'd24f627027c5881b43e43967a96ad2742e22f3a008e58bcde35bd228c4233d8a'),
 }
+BORDERLANDS_FILES = {
+    'Common/PhysXDevice.dll': ALICE_FILES['Common/PhysXDevice.dll'],
+    'Engine/6FE164B5308A/PhysXCore.dll': (
+        'physx-runtime/borderlands2/PhysXCore.dll',
+        '9dc9667fab7964dcf8716c49ed4292b77d4926b601f205a21d99824a6fcca5b4'),
+    'Common/cudart32_65.dll': ALICE_FILES['Common/cudart32_65.dll'],
+}
+PROFILE_FILES = {'19680': ALICE_FILES, '49520': BORDERLANDS_FILES}
 BATMAN_FILES = {
     'Engine/v2.8.1/PhysXCore.dll':
         'df8d6bf07d024b8dce846a4bfcc5fdf4c42afc5e67acd43afb66cf28bfffff88',
@@ -120,15 +129,15 @@ def configure_games(catalog, choices, state):
     return games
 
 
-def find_alice_files(apps, state):
+def find_profile_files(apps, state, files):
     for library in apps:
         for root in (library / 'compatdata').glob(f'*/{PHYSX_ROOT}'):
             if all(matches(root / source, expected)
-                   for source, (_, expected) in ALICE_FILES.items()):
-                return {target: root / source for source, (target, _) in ALICE_FILES.items()}
+                   for source, (_, expected) in files.items()):
+                return {target: root / source for source, (target, _) in files.items()}
     root = state / 'current/deck-runtime/input'
-    if all(matches(root / target, expected) for target, expected in ALICE_FILES.values()):
-        return {target: root / target for target, _ in ALICE_FILES.values()}
+    if all(matches(root / target, expected) for target, expected in files.values()):
+        return {target: root / target for target, _ in files.values()}
     return None
 
 
@@ -200,12 +209,12 @@ def accept_nvidia_terms(archive, state):
     return True
 
 
-def extract_alice_files(archive, directory):
-    members = {source: 'PhysX/files/' + source for source in ALICE_FILES}
+def extract_profile_files(archive, directory, files):
+    members = {source: 'PhysX/files/' + source for source in files}
     subprocess.run(['7z', 'x', '-y', '-o' + str(directory), str(archive), *members.values()],
                    check=True, stdout=subprocess.DEVNULL)
     selected = {}
-    for source, (target, expected) in ALICE_FILES.items():
+    for source, (target, expected) in files.items():
         file = directory / members[source]
         if not matches(file, expected):
             raise RuntimeError('Unexpected file in the NVIDIA package: ' + source)
@@ -237,24 +246,33 @@ def install_batman_physx(archive, layout, prefix, state):
 
 def prepare_physx(apps, layout, state, temporary, patches):
     games = layout['games']
-    alice = find_alice_files(apps, state) if '19680' in games else None
-    need_alice = '19680' in games and alice is None
+    files = {}
+    missing = {}
+    for app_id, required in PROFILE_FILES.items():
+        if app_id in games:
+            found = find_profile_files(apps, state, required)
+            if found:
+                files.update(found)
+            else:
+                missing[app_id] = required
     batman = Path(games['35140']['prefix']) if '35140' in games else None
     need_batman = (batman is not None and any(patch.requires_nvidia_physx for patch in patches)
                    and not batman_has_physx(batman))
-    if need_alice or need_batman:
+    if missing or need_batman:
         archive = find_physx_package(state)
         if archive is not None and accept_nvidia_terms(archive, state):
-            if need_alice:
-                alice = extract_alice_files(archive, temporary)
+            if missing:
+                required = {name: pair for group in missing.values() for name, pair in group.items()}
+                files.update(extract_profile_files(archive, temporary, required))
+                missing.clear()
             if need_batman:
                 install_batman_physx(archive, layout, batman, state)
                 need_batman = False
-    if alice is None:
-        games.pop('19680', None)
+    for app_id in missing:
+        games.pop(app_id)
     if need_batman:
         patches = without_missing_dependencies(patch for patch in patches if not patch.requires_nvidia_physx)
-    return alice, patches, need_batman
+    return files or None, patches, need_batman
 
 
 def check_payload(bundle):
@@ -272,7 +290,7 @@ def read_installed_layout(release):
         return {}
 
 
-def install_release(bundle, state, layout, alice, manifest, patches):
+def install_release(bundle, state, layout, profile_files, manifest, patches):
     previous = (state / 'current').resolve()
     saved = read_installed_layout(previous)
     games = {app_id: dict(game) for app_id, game in layout['games'].items()}
@@ -313,12 +331,12 @@ def install_release(bundle, state, layout, alice, manifest, patches):
                 if full_patch.is_dir() and old_bridge.is_dir() and not new_bridge.exists():
                     new_bridge.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copytree(old_bridge, new_bridge)
-            alice_input = Path('deck-runtime/input')
-            if '19680' in kept and (previous / alice_input).is_dir():
-                shutil.copytree(previous / alice_input, stage / alice_input, symlinks=True)
-            if alice:
-                for relative, file in alice.items():
-                    target = stage / alice_input / relative
+            profile_input = Path('deck-runtime/input')
+            if kept.keys() & PROFILE_FILES.keys() and (previous / profile_input).is_dir():
+                shutil.copytree(previous / profile_input, stage / profile_input, symlinks=True)
+            if profile_files:
+                for relative, file in profile_files.items():
+                    target = stage / profile_input / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(file, target)
             for patch in patches:
@@ -395,7 +413,7 @@ def main():
             return
         detected = {app_id: game['name'] for app_id, game in games.items()}
         with tempfile.TemporaryDirectory(dir=STATE) as temp:
-            alice, selected_patches, skipped_batman_patches = prepare_physx(
+            profile_files, selected_patches, skipped_batman_patches = prepare_physx(
                 apps, layout, STATE, Path(temp), selected_patches)
             skipped = [f'Deck Physics cannot launch {name} until its PhysX setup is complete.'
                        for app_id, name in detected.items() if app_id not in games]
@@ -405,7 +423,7 @@ def main():
                 subprocess.run(['kdialog', '--title', 'PhysX for Steam Deck', '--msgbox',
                                 'No games were configured.\n\n' + '\n'.join(skipped)], check=False)
                 return
-            launch = install_release(BUNDLE, STATE, layout, alice, manifest, selected_patches)
+            launch = install_release(BUNDLE, STATE, layout, profile_files, manifest, selected_patches)
         if action == 'steam-enable':
             set_steam_launch(Path(layout['steam']), STATE, app_id, True)
             return
