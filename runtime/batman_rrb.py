@@ -37,7 +37,7 @@ def runtime_directory(profile, base):
     return path if path.is_dir() else base / "batman-rrb"
 
 
-def configure(profile, base, executable, prefix, work, mount, env, preloads):
+def configure(profile, base, executable, prefix, work, mount, env, preloads, *, runtime=None):
     hip = base / 'valve11-addon/lib' / HIP_NAME
     if digest(hip) != HIP_DIGEST:
         raise ValueError('Batman Physics Performance requires the verified HIP runtime.')
@@ -66,7 +66,7 @@ def configure(profile, base, executable, prefix, work, mount, env, preloads):
                 mount.extend(('--ro-bind', str(config), str(game_file)))
 
     for name in ('deck-physics-rrb-native.so', 'deck-physics-rrb-cpu-mappings.so'):
-        path = runtime_directory(profile, base) / 'native' / name
+        path = (runtime or runtime_directory(profile, base)) / 'native' / name
         if not path.is_file():
             raise ValueError('The Batman native profile is incomplete. Run Deck Physics Setup again.')
         preloads.append(str(path))

@@ -10,9 +10,11 @@ from time import monotonic, sleep
 from SteamLaunch import enabled_in_steam, steam_running
 
 BATMAN = '35140'
+ARKHAM_CITY = '200260'
 BORDERLANDS = '49520'
 GAME_EXECUTABLES = {
     BATMAN: 'Binaries/ShippingPC-BmGame.exe',
+    ARKHAM_CITY: 'Binaries/Win32/BatmanAC.exe',
     BORDERLANDS: 'Binaries/Win32/Borderlands2.exe',
     '19680': 'Binaries/Win32/AliceMadnessReturns.exe',
     '50130': 'pc/mafia2.exe',
@@ -22,10 +24,17 @@ BATMAN_BENCHMARK = (
     'Max_A1_Fx,Max_A1_CH1,Max_A1_Audio,Max_A1_CLights?DisableFrameSmoothing?Causeevent=PlayCam'
 )
 
+CITY_BENCHMARK = (
+    'batentry?Area=benchmark_01,Steel,Steel_A1,Museum,Court,OW'
+    '?DisableFrameSmoothing?Benchmark?NoFadeIn?Causeevent=PlayCam?Flags=Challenge'
+)
+
 
 def game_arguments(app_id, action, settings):
     if action == 'play':
         return []
+    if app_id == ARKHAM_CITY and action == 'benchmark':
+        return [CITY_BENCHMARK, '-nolauncher', '-nostartupmovies']
     if app_id == BORDERLANDS and action == 'benchmark':
         return ['Benchmark', '-benchmark', '-nostartupmovies', '-forcelogflush']
     if app_id != BATMAN:

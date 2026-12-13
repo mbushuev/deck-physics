@@ -1,4 +1,4 @@
-"""Manage one Steam launch option without rewriting other KeyValues."""
+"""Manage a game’s Steam launch options and compatibility tool."""
 
 from dataclasses import dataclass
 import json
@@ -16,6 +16,7 @@ from time import monotonic, sleep
 STEAM_ID_BASE = 76561197960265728
 TOKEN = re.compile(r'\s+|//[^\n]*|"(?:[^"\\]|\\.)*"|[{}]|[^\s{}"]+')
 APP_PATH = ('UserLocalConfigStore', 'Software', 'Valve', 'Steam', 'apps')
+COMPAT_PATH = ('InstallConfigStore', 'Software', 'Valve', 'Steam', 'CompatToolMapping')
 
 
 @dataclass
@@ -86,9 +87,8 @@ def child(parent, name):
     return matches[0] if matches else None
 
 
-def option(text, app_id, replacement=..., *, raw=False):
+def setting(text, path, replacement=..., *, raw=False, block=False):
     node = parse(text)
-    path = (*APP_PATH, app_id, 'LaunchOptions')
     for depth, key in enumerate(path):
         entry = child(node, key)
         if entry is None:
@@ -114,8 +114,8 @@ def option(text, app_id, replacement=..., *, raw=False):
                 return text[:line] + content + text[line:]
             return text[:node.closing] + '\n' + content + text[node.closing:]
         node = entry
-    if not isinstance(node.value, str):
-        raise ValueError('Steam LaunchOptions must be a text value.')
+    if not isinstance(node.value, list if block else str):
+        raise ValueError(f'Unexpected Steam configuration type for {path[-1]}.')
     if replacement is ...:
         return text[node.value_start:node.end] if raw else node.value
     if replacement is None:
@@ -126,6 +126,33 @@ def option(text, app_id, replacement=..., *, raw=False):
         return text[:node.start] + text[node.end:]
     value = replacement if raw else quote(replacement)
     return text[:node.value_start] + value + text[node.end:]
+
+
+def option(text, app_id, replacement=..., *, raw=False):
+    return setting(text, (*APP_PATH, app_id, 'LaunchOptions'), replacement, raw=raw)
+
+
+def compatibility(text, app_id, replacement=...):
+    return setting(text, (*COMPAT_PATH, app_id), replacement, raw=True, block=True)
+
+
+def compatibility_fields(value):
+    if value is None:
+        return None
+    entries = parse('"tool" ' + value).value
+    if len(entries) != 1 or not isinstance(entries[0].value, list):
+        raise ValueError('The Steam compatibility backup is invalid.')
+    fields = entries[0].value
+    if any(not isinstance(field.value, str) for field in fields):
+        raise ValueError('The Steam compatibility entry contains an unexpected block.')
+    return {field.key.casefold(): field.value for field in fields}
+
+
+def compatibility_override(tool):
+    indent = '\t' * len(COMPAT_PATH)
+    fields = {'name': tool, 'config': '', 'priority': '250'}
+    body = ''.join(f'{indent}\t{quote(key)}\t\t{quote(value)}\n' for key, value in fields.items())
+    return f'{{\n{body}{indent}}}'
 
 
 def processes(name):
@@ -197,7 +224,7 @@ def enabled_in_steam(steam, state, app_id):
         return False
 
 
-def change_option(steam, state, account_id, app_id, enable):
+def change_option(steam, state, account_id, app_id, enable, proton_tool=None):
     config = steam / 'userdata' / account_id / 'config/localconfig.vdf'
     source = config.read_bytes()
     text = source.decode('utf-8-sig')
@@ -209,22 +236,16 @@ def change_option(steam, state, account_id, app_id, enable):
     saved = json.loads(record.read_text()) if record.is_file() else None
     if saved and (saved['installed'] != installed or current not in (installed, saved['previous'])):
         raise ValueError('Steam launch options were edited after setup. Review the current options in Steam.')
-    if enable:
-        if not saved:
-            previous = None if current == installed else current
-            original = option(text, app_id, raw=True) if previous is not None else None
-            atomic_write(record, json.dumps({'previous': previous, 'original': original,
-                                              'installed': installed}).encode())
-        replacement = installed
-    elif saved:
-        replacement = saved['previous']
-    elif current == installed:
-        replacement = None
-    else:
+    if not enable and not saved and current != installed:
         return False
+
+    if enable and saved is None:
+        previous = None if current == installed else current
+        original = option(text, app_id, raw=True) if previous is not None else None
+        saved = {'previous': previous, 'original': original, 'installed': installed}
+    replacement = installed if enable else saved['previous'] if saved else None
+    updates = []
     if current != replacement:
-        if steam_running() or config.read_bytes() != source:
-            raise RuntimeError('Steam is writing its configuration. Close Steam and try again.')
         original = saved.get('original') if saved and not enable else None
         if original is not None:
             if not TOKEN.fullmatch(original) or decode(original) != replacement:
@@ -232,14 +253,59 @@ def change_option(steam, state, account_id, app_id, enable):
             updated = option(text, app_id, original, raw=True)
         else:
             updated = option(text, app_id, replacement)
-        encoding = 'utf-8-sig' if source.startswith(b'\xef\xbb\xbf') else 'utf-8'
-        atomic_write(config, updated.encode(encoding))
+        updates.append((config, source, updated))
+
+    saved_tool = saved.get('compatibility') if saved else None
+    if proton_tool or saved_tool:
+        compat_config = steam / 'config/config.vdf'
+        compat_source = compat_config.read_bytes()
+        compat_text = compat_source.decode('utf-8-sig')
+        original = compatibility(compat_text, app_id)
+        fields = compatibility_fields(original)
+        if proton_tool and saved_tool is None and (fields is None or
+                fields.get('name') != proton_tool or fields.get('priority') != '250'):
+            saved_tool = {'previous': original, 'installed': compatibility_override(proton_tool)}
+            saved['compatibility'] = saved_tool
+        if saved_tool:
+            previous_tool = compatibility_fields(saved_tool['previous'])
+            installed_tool = compatibility_fields(saved_tool['installed'])
+            interrupted = compatibility_fields(saved_tool.get('before_switch'))
+            expected = (previous_tool, installed_tool)
+            if 'before_switch' in saved_tool:
+                expected += (interrupted,)
+            if fields not in expected:
+                raise ValueError('Steam compatibility was edited after setup. Review the game’s Proton selection.')
+            if proton_tool and installed_tool['name'] != proton_tool:
+                saved_tool['before_switch'] = original
+                saved_tool['installed'] = compatibility_override(proton_tool)
+            target = 'installed' if enable else 'previous'
+            if fields != compatibility_fields(saved_tool[target]):
+                updated = compatibility(compat_text, app_id, saved_tool[target])
+                updates.append((compat_config, compat_source, updated))
+
+    if updates and (steam_running() or any(path.read_bytes() != before for path, before, _ in updates)):
+        raise RuntimeError('Steam is writing its configuration. Close Steam and try again.')
+    if enable:
+        atomic_write(record, json.dumps(saved).encode())
+    written = []
+    try:
+        for path, before, after in updates:
+            encoding = 'utf-8-sig' if before.startswith(b'\xef\xbb\xbf') else 'utf-8'
+            atomic_write(path, after.encode(encoding))
+            written.append((path, before))
+    except OSError:
+        for path, before in reversed(written):
+            atomic_write(path, before)
+        raise
     if not enable:
         record.unlink(missing_ok=True)
+    elif saved_tool and 'before_switch' in saved_tool:
+        del saved_tool['before_switch']
+        atomic_write(record, json.dumps(saved).encode())
     return True
 
 
-def configure_steam(steam, state, app_id, enable, allow_restart):
+def configure_steam(steam, state, app_id, enable, allow_restart, proton_tool=None):
     if not (app_id.isascii() and app_id.isdecimal()):
         raise ValueError('Invalid Steam game ID.')
     account_id = account(steam)
@@ -259,7 +325,7 @@ def configure_steam(steam, state, app_id, enable, allow_restart):
         if steam_running():
             raise RuntimeError('Steam is still open. Close it and retry.')
     try:
-        return change_option(steam, state, account_id, app_id, enable)
+        return change_option(steam, state, account_id, app_id, enable, proton_tool)
     finally:
         if was_running:
             subprocess.Popen([command], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

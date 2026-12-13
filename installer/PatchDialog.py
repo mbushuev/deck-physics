@@ -8,9 +8,9 @@ from subprocess import Popen, SubprocessError
 from zipfile import BadZipFile
 
 from NvidiaPackages import cache_directory
-from GameActions import BATMAN, BORDERLANDS, GAME_EXECUTABLES
+from GameActions import ARKHAM_CITY, BATMAN, BORDERLANDS, GAME_EXECUTABLES
 from PatchDownloads import download_patches
-from PatchPackages import discover_patches, validate_selection
+from PatchPackages import discover_patch_options, validate_selection
 
 
 ALICE_FRAME_RATES = {
@@ -121,6 +121,7 @@ class PatchDialog:
         remembered = {f'{app_id}:{patch["id"]}': patch['sha256']
                       for app_id, game in saved_games.items()
                       for patch in game.get('patches', ())}
+        self.preferred = remembered.copy()
         self.scan(remembered)
         self.content.show_all()
         self.game_list.connect('row-selected', self.select_game)
@@ -369,6 +370,10 @@ class PatchDialog:
         self.detail_text.set_max_width_chars(32)
         self.detail_text.set_selectable(True)
         details.pack_start(self.detail_title, False, False, 0)
+        self.switch_copy = gtk.Button()
+        self.switch_copy.set_no_show_all(True)
+        self.switch_copy.connect('clicked', self.switch_patch_copy)
+        details.pack_start(self.switch_copy, False, False, 0)
         details.pack_start(self.detail_text, False, False, 0)
         sidebar = self.scrolled(details)
         sidebar.set_size_request(295, -1)
@@ -468,6 +473,9 @@ class PatchDialog:
         content.pack_start(checkbox, False, False, 0)
         text = gtk.Box(orientation=gtk.Orientation.VERTICAL, spacing=3)
         title = self.label(patch.title)
+        if patch.key in self.alternates:
+            origin = 'Local' if patch.path.is_relative_to(self.folder) else 'Downloaded'
+            title.set_text(f'{patch.title} ({origin})')
         description = self.label(patch.description)
         description.get_style_context().add_class('dim-label')
         text.pack_start(title, False, False, 0)
@@ -493,12 +501,17 @@ class PatchDialog:
             self.show_details(self.patch_rows, None)
 
     def show_details(self, _rows, row):
+        self.switch_copy.hide()
         if row is None:
             self.detail_title.set_text('Patch details')
             self.detail_text.set_text('Select a patch to see its details.')
             return
         patch = row.patch
         self.focused_patches[patch.app_id] = patch.key
+        if patch.key in self.alternates:
+            local = patch.path.is_relative_to(self.folder)
+            self.switch_copy.set_label('Use downloaded copy' if local else 'Use local copy')
+            self.switch_copy.show()
         self.detail_title.set_markup(f'<b>{escape(patch.title)}</b>')
         sections = [patch.details or patch.description]
         if patch.requires_nvidia_physx:
@@ -522,6 +535,19 @@ class PatchDialog:
         sections.append(f'Package\n{label}')
         self.detail_text.set_text('\n\n'.join(sections))
 
+    def switch_patch_copy(self, _button):
+        row = self.patch_rows.get_selected_row()
+        if row is None or row.patch.key not in self.alternates:
+            return
+        key = row.patch.key
+        self.patches[key], self.alternates[key] = self.alternates[key], self.patches[key]
+        self.preferred[key] = self.patches[key].sha256
+        self.selected.discard(key)
+        self.show_patches()
+        self.check_selection()
+        self.status.set_text('Copy changed. Review the details and enable the patch again.')
+        self.status.show()
+
     def toggle_patch(self, checkbox, row):
         key = row.patch.key
         if checkbox.get_active():
@@ -532,7 +558,10 @@ class PatchDialog:
         self.check_selection()
 
     def scan(self, remembered):
-        self.patches, issues = discover_patches(self.folder, self.games, self.downloads)
+        self.patches, self.alternates, issues = discover_patch_options(
+            self.folder, self.games, self.downloads, self.preferred)
+        self.preferred = {key: sha for key, sha in self.preferred.items()
+                          if key in self.patches and self.patches[key].sha256 == sha}
         self.selected = {key for key, patch in self.patches.items()
                          if remembered.get(key) == patch.sha256}
         self.show_patches()
@@ -607,7 +636,7 @@ class PatchDialog:
                 button.set_sensitive(bool(steam_game and (action == 'steam-restore' or not error)))
             else:
                 button.set_visible(action == 'play' or app_id == BATMAN or
-                                   (app_id == BORDERLANDS and action == 'benchmark'))
+                                   (app_id in (ARKHAM_CITY, BORDERLANDS) and action == 'benchmark'))
                 button.set_sensitive(ready and not error)
         return ready and not error
 

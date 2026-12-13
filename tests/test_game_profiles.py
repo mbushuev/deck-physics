@@ -34,7 +34,7 @@ class GameProfilesTest(unittest.TestCase):
 
     def test_catalog_is_visible_without_games_or_proton(self):
         apps, layout = INSTALLER.discover(self.root / 'Steam')
-        self.assertEqual(set(layout['games']), {'35140', '19680', '50130', '49520'})
+        self.assertEqual(set(layout['games']), {'35140', '19680', '50130', '49520', '200260'})
         self.assertTrue(all(set(game) == {'name'} for game in layout['games'].values()))
         self.assertEqual(INSTALLER.discover_runtime(apps), {'proton': None, 'runtime': None})
 
@@ -96,6 +96,28 @@ class GameProfilesTest(unittest.TestCase):
         cutscene = str(videos / 'fmv0000.bik')
         self.assertEqual(mount, ['--tmpfs', str(videos), '--ro-bind', cutscene, cutscene])
         self.assertTrue((videos / 'Logos.bik').exists())
+
+    def test_city_intro_option_preserves_story_movies_and_restores_selectors(self):
+        exe = self.root / 'City/Binaries/Win32/BatmanAC.exe'
+        movies = exe.parents[2] / 'BmGame/Movies'
+        movies.mkdir(parents=True)
+        wb = movies / 'Startup.swf'
+        nv = movies / 'StartupNV.swf'
+        cutscene = movies / 'PDLC_Intro.usm'
+        for movie in (wb, nv, cutscene):
+            movie.touch()
+        mount = []
+        RUNTIME.configure_city_startup_movies(mount, exe, True)
+        self.assertEqual(mount, ['--tmpfs', str(movies), '--ro-bind', str(cutscene), str(cutscene)])
+        mount = []
+        RUNTIME.configure_city_startup_movies(mount, exe, False)
+        self.assertEqual(mount, [])
+        backup = nv.rename(movies / (nv.name + '.deckphysics-disabled'))
+        RUNTIME.configure_city_startup_movies(mount, exe, False)
+        self.assertIn(str(wb), mount)
+        self.assertIn(str(cutscene), mount)
+        self.assertEqual(mount[mount.index(str(backup)) + 1], str(nv))
+        self.assertFalse(nv.exists())
 
     def test_manual_choice_uses_a_stable_separate_prefix_and_rejects_duplicates(self):
         _, layout = INSTALLER.discover(self.root / 'Steam')

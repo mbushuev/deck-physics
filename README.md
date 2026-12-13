@@ -1,17 +1,17 @@
-[![Deck Physics 0.4.0](.github/artwork/releases/deck-physics-0.4.0.svg)](https://github.com/mbushuev/deck-physics/releases/latest)
+[![Deck Physics 0.5.0](.github/artwork/releases/deck-physics-0.5.0.svg)](https://github.com/mbushuev/deck-physics/releases/latest)
 
 [![Download Installer](docs/media/download-installer.svg)](https://github.com/mbushuev/deck-physics/releases/latest/download/DeckPhysics-Installer.tar.gz)
 
 Deck Physics sets up performance profiles for classic games on Steam Deck. Configure launch options and optional performance and battery patches for each game.
 
-**Latest release [0.4.0](https://github.com/mbushuev/deck-physics/releases/tag/v0.4.0)** · [Installation](docs/installation.md) · [Tested compatibility](docs/compatibility/README.md) · [Build from source](docs/build.md) · [Changelog](CHANGELOG.md)
+**Latest release [0.5.0](https://github.com/mbushuev/deck-physics/releases/tag/v0.5.0)** · [Installation](docs/installation.md) · [Tested compatibility](docs/compatibility/README.md) · [Build from source](docs/build.md) · [Changelog](CHANGELOG.md)
 
 ## Quick start
 
 1. Get the [installer archive](docs/installation.md#get-the-installer) and extract the `.tar.gz` on the Deck.
-2. In Steam, select **Proton 11.0** under the game's **Properties → Compatibility**. For GPU physics requirements and how Deck Physics handles Proton updates, see the [installation guide](docs/installation.md#proton-updates).
-3. In Desktop Mode, run `Install.sh`. Select a game, review its launch options and patches, then click **Set Up Game**.
-4. Copy the command from the setup summary, including `%command%`, into the game's **Launch Options** in Steam. Launch from Desktop Mode or Gaming Mode.
+2. Install Valve Proton 11 and Steam Linux Runtime 4 through Steam. See [Proton updates](docs/installation.md#proton-updates) for compatibility checks.
+3. In Desktop Mode run `Install.sh`, choose a game and click **Download patches**. Select the patches listed in the [game guide](docs/compatibility/README.md) and click **Set Up Game**.
+4. Choose **Enable in Steam** for a detected game. Use **Restore Steam launch** to undo the change. Start the game from Steam and select PhysX High.
 
 ## Setup window
 

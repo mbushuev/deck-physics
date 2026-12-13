@@ -10,3 +10,4 @@ __pycache__/
 *.log
 steam-layout.json
 /patches/
+/runtime/backends/

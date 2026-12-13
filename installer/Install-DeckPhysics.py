@@ -14,7 +14,7 @@ import sys
 import tempfile
 from zipfile import BadZipFile
 
-from GameActions import GAME_EXECUTABLES, launch_game
+from GameActions import ARKHAM_CITY, GAME_EXECUTABLES, launch_game
 from NvidiaPackages import cache_directory, download_archive, import_archive, progress_dialog, verified
 from PatchDialog import choose_launch_options, manual_executable
 from PatchPackages import checksum as digest
@@ -24,13 +24,16 @@ from SteamLaunch import configure_steam, processes, steam_running
 
 BUNDLE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BUNDLE / 'runtime'))
-from proton_compatibility import RUNTIME, STEAM, installed_protons, libraries
+from proton_compatibility import (RUNTIME, STEAM, STOCK_NTDLL, bridge_compatible, installed_protons,
+                                  libraries, select_bridge_proton)
+from arkham_city import PATCH_ID as CITY_PERFORMANCE_PATCH, has_system_physx as city_has_physx
 
 USER_DIR = Path.home()
 STATE = USER_DIR / '.local/share/amd-physx/deck-proton11'
 RUNTIME_DIR = Path('deck-runtime/chkuendig-proton-ab')
 GAMES = {
     '35140': ('Batman: Arkham Asylum GOTY Edition', GAME_EXECUTABLES['35140']),
+    ARKHAM_CITY: ('Batman: Arkham City GOTY Edition', GAME_EXECUTABLES[ARKHAM_CITY]),
     '19680': ('Alice: Madness Returns', GAME_EXECUTABLES['19680']),
     '50130': ('Mafia II (Classic)', GAME_EXECUTABLES['50130']),
     '49520': ('Borderlands 2', GAME_EXECUTABLES['49520']),
@@ -63,7 +66,12 @@ BORDERLANDS_FILES = {
         '9dc9667fab7964dcf8716c49ed4292b77d4926b601f205a21d99824a6fcca5b4'),
     'Common/cudart32_65.dll': ALICE_FILES['Common/cudart32_65.dll'],
 }
-PROFILE_FILES = {'19680': ALICE_FILES, '49520': BORDERLANDS_FILES}
+CITY_FILES = {
+    'Engine/C22346819C37/PhysXCore.dll': (
+        'physx-runtime/arkham-city/PhysXCore.dll',
+        'b2a2aa816c48fb9b1eeb23db042171e2d1ffe02e2cee98bed80492d84ad1e641'),
+}
+PROFILE_FILES = {'19680': ALICE_FILES, '49520': BORDERLANDS_FILES, ARKHAM_CITY: CITY_FILES}
 BATMAN_FILES = {
     'Engine/v2.8.1/PhysXCore.dll':
         'df8d6bf07d024b8dce846a4bfcc5fdf4c42afc5e67acd43afb66cf28bfffff88',
@@ -222,43 +230,55 @@ def extract_profile_files(archive, directory, files):
     return selected
 
 
-def install_batman_physx(archive, layout, prefix, state):
+def install_system_physx(archive, layout, app_id, prefix, state, verify, log_name):
+    game = layout['games'][app_id]
     if not layout['proton'] or not layout['runtime']:
         raise RuntimeError('Install Valve Proton 11.0 and Steam Linux Runtime 4 in Steam before '
-                           'setting up the NVIDIA package for Batman.')
+                           f'setting up the NVIDIA package for {game["name"]}.')
     proton = Path(layout['proton'])
     runtime = Path(layout['runtime'])
     prefix.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
-    steam_id = '0' if layout['games']['35140'].get('source') == 'manual' else '35140'
+    steam_id = '0' if game.get('source') == 'manual' else app_id
     env.update(STEAM_COMPAT_CLIENT_INSTALL_PATH=layout['steam'], STEAM_COMPAT_DATA_PATH=str(prefix),
                STEAM_COMPAT_TOOL_PATHS=f'{proton}:{runtime.parent}', SteamAppId=steam_id,
                SteamGameId=steam_id, PROTON_USE_WOW64='1', WINEDEBUG='-all')
     command = [str(runtime), '--verb=waitforexitandrun', '--', str(proton / 'proton'),
                'waitforexitandrun', str(archive), '/s']
-    log_path = state / 'batman-physx-install.log'
+    log_path = state / log_name
     with log_path.open('w') as log:
         result = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=180)
-    if result.returncode or not batman_has_physx(prefix):
-        name = layout['games']['35140']['name']
-        raise RuntimeError(f'PhysX installation failed for {name}. See {log_path}')
+    if result.returncode or not verify(prefix):
+        raise RuntimeError(f'PhysX installation failed for {game["name"]}. See {log_path}')
+
+
+def install_batman_physx(archive, layout, prefix, state):
+    install_system_physx(archive, layout, '35140', prefix, state, batman_has_physx, 'batman-physx-install.log')
+
+
+def install_city_physx(archive, layout, prefix, state):
+    install_system_physx(archive, layout, ARKHAM_CITY, prefix, state,
+                         city_has_physx, 'arkham-city-physx-install.log')
 
 
 def prepare_physx(apps, layout, state, temporary, patches):
     games = layout['games']
     files = {}
     missing = {}
+    city_needs_package = any(patch.app_id == ARKHAM_CITY and patch.requires_nvidia_physx for patch in patches)
     for app_id, required in PROFILE_FILES.items():
-        if app_id in games:
+        if app_id in games and (app_id != ARKHAM_CITY or city_needs_package):
             found = find_profile_files(apps, state, required)
             if found:
                 files.update(found)
             else:
                 missing[app_id] = required
     batman = Path(games['35140']['prefix']) if '35140' in games else None
-    need_batman = (batman is not None and any(patch.requires_nvidia_physx for patch in patches)
+    need_batman = (batman is not None and any(patch.app_id == '35140' and patch.requires_nvidia_physx for patch in patches)
                    and not batman_has_physx(batman))
-    if missing or need_batman:
+    city_prefix = Path(games[ARKHAM_CITY]['prefix']) if ARKHAM_CITY in games else None
+    need_city = city_needs_package and city_prefix is not None and not city_has_physx(city_prefix)
+    if missing or need_batman or need_city:
         archive = find_physx_package(state)
         if archive is not None and accept_nvidia_terms(archive, state):
             if missing:
@@ -268,10 +288,17 @@ def prepare_physx(apps, layout, state, temporary, patches):
             if need_batman:
                 install_batman_physx(archive, layout, batman, state)
                 need_batman = False
+            if need_city:
+                install_city_physx(archive, layout, city_prefix, state)
+                need_city = False
+    if need_city:
+        raise ValueError('Arkham City Physics Performance requires NVIDIA PhysX in the game’s Proton prefix. '
+                         'Use Download package and accept the package terms in Deck Physics Setup.')
     for app_id in missing:
         games.pop(app_id)
     if need_batman:
-        patches = without_missing_dependencies(patch for patch in patches if not patch.requires_nvidia_physx)
+        patches = without_missing_dependencies(patch for patch in patches
+                                               if patch.app_id != '35140' or not patch.requires_nvidia_physx)
     return files or None, patches, need_batman
 
 
@@ -351,21 +378,55 @@ def install_release(bundle, state, layout, profile_files, manifest, patches):
     return state / 'current/run'
 
 
-def set_steam_launch(steam, state, app_id, enable):
+def steam_tool(apps, steam, app_id, patches, runtime):
+    tools = {
+        'Proton 11.0': ('proton_11', 'Valve Proton 11.0', 'proton'),
+        'Proton - Experimental': ('proton_experimental', 'Valve Proton Experimental', 'experimental'),
+    }
+    selected = {patch.id for patch in patches if patch.app_id == app_id}
+    city = app_id == ARKHAM_CITY and CITY_PERFORMANCE_PATCH in selected
+    stock = city or app_id == '49520' or (app_id == '19680' and 'pepper-grinder-smoke' in selected)
+    found = False
+    if runtime:
+        protons = tuple(installed_protons(apps))
+        for directory, (tool, label, version_prefix) in tools.items():
+            for proton in protons:
+                if proton.name != directory:
+                    continue
+                try:
+                    version = (proton / 'version').read_text(encoding='ascii')
+                except (OSError, UnicodeError):
+                    continue
+                if not re.search(rf'\b{version_prefix}-11\.', version):
+                    continue
+                found = True
+                if stock and bridge_compatible(proton, STOCK_NTDLL):
+                    return tool, label
+                if not city and select_bridge_proton(proton, steam) is not None:
+                    return tool, label
+    if found:
+        raise ValueError('The installed Valve Proton 11 builds do not match the Wine binaries '
+                         'required by this profile.')
+    raise ValueError('Valve Proton 11.0 and Steam Linux Runtime 4 are required. '
+                     'Install them in Steam, then retry Enable in Steam.')
+
+
+def set_steam_launch(steam, state, app_id, enable, tool=None):
     restart = steam_running()
     if restart:
-        message = ('Deck Physics needs to close and reopen Steam to change this game’s launch options. '
+        message = ('Deck Physics needs to close and reopen Steam to update this game’s settings. '
                    'Close any running games before continuing.')
         result = subprocess.run(['kdialog', '--title', 'Deck Physics', '--yes-label', 'Restart Steam',
                                  '--no-label', 'Cancel', '--yesno', message], check=False)
         if result.returncode == 1:
             return
         result.check_returncode()
-    changed = configure_steam(steam, state, app_id, enable, allow_restart=restart)
+    changed = configure_steam(steam, state, app_id, enable, allow_restart=restart,
+                              proton_tool=tool[0] if tool else None)
     if enable:
-        message = 'Deck Physics is enabled in Steam for this game.'
+        message = f'Deck Physics is enabled in Steam for this game with {tool[1]}.'
     elif changed:
-        message = 'The previous Steam launch options were restored.'
+        message = 'The previous Steam launch settings were restored.'
     else:
         message = 'This game has no Deck Physics launch options to restore.'
     subprocess.run(['kdialog', '--title', 'Deck Physics', '--msgbox', message], check=False)
@@ -401,8 +462,10 @@ def main():
         layout.update(discover_runtime(apps), games=games)
         game = games[app_id]
         game_processes = [Path(game['exe']).name[:15]]
-        if '35140' in games and games['35140']['source'] == 'steam':
-            game_processes.extend(('BmLauncher.exe', 'BmStartApp.exe'))
+        if app_id in ('35140', ARKHAM_CITY) and game['source'] == 'steam':
+            game_processes.append('BmLauncher.exe')
+            if app_id == '35140':
+                game_processes.append('BmStartApp.exe')
         if any(next(processes(name), None) is not None for name in game_processes):
             name = next(iter(games.values()))['name']
             raise RuntimeError(f'Close {name} before running setup.')
@@ -411,6 +474,9 @@ def main():
         if action == 'steam-restore':
             set_steam_launch(Path(layout['steam']), STATE, app_id, False)
             return
+        proton_tool = None
+        if action == 'steam-enable':
+            proton_tool = steam_tool(apps, STEAM, app_id, selected_patches, layout['runtime'])
         detected = {app_id: game['name'] for app_id, game in games.items()}
         with tempfile.TemporaryDirectory(dir=STATE) as temp:
             profile_files, selected_patches, skipped_batman_patches = prepare_physx(
@@ -425,7 +491,7 @@ def main():
                 return
             launch = install_release(BUNDLE, STATE, layout, profile_files, manifest, selected_patches)
         if action == 'steam-enable':
-            set_steam_launch(Path(layout['steam']), STATE, app_id, True)
+            set_steam_launch(Path(layout['steam']), STATE, app_id, True, proton_tool)
             return
     if action:
         launch_game(STATE, layout, app_id, action, choice.get('settings', {}))

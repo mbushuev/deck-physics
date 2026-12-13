@@ -31,7 +31,9 @@ dependencies listed in its details, including the **Six-CU graphics mask**.
 Clear **APEX Profiling Guard** and **Blocking GPU waits** if either is selected.
 Click **Set Up Game**, launch the game, and select **PhysX High**.
 
-Setup downloads the verified bridge from the
+With 0.5.0, refresh the patch download to use the [shared bridge](../shared-bridge.md). Asylum uses four workers and 64 registered texture states. It keeps background cleanup off by default. With PhysX High the Scarecrow wall sequence averaged 54.64 FPS cold and 55.29 FPS warm in development runs. This scene is separate from the built-in benchmark.
+
+Setup also caches the fallback bridge from the
 [Batman branch of ZLUDA Wine](https://github.com/mbushuev/zluda-wine/tree/batman-asylum).
 It generates the GPU modules from the local game and reuses the shared NVIDIA
 cache for any required runtime files.

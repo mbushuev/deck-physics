@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](docs/release-notes/0.5.0.md)
+
+- Add Arkham City GOTY with a one-click benchmark and a downloadable debris and particle performance profile.
+- Bundle a shared Arkham bridge and driver. Keep the Asylum rubble cache separate from City background cleanup.
+- Select an installed compatible Proton 11 build per Steam game and restore its previous selection on request.
+- Let users choose between local and downloaded copies of a patch when their contents differ.
+
 ## [0.4.0](docs/release-notes/0.4.0.md)
 
 - Add a Borderlands 2 profile with GPU PhysX High, an FPS counter, startup logo skipping and **Start** or **Escape** to skip the opening cinematic.

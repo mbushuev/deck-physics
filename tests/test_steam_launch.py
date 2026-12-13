@@ -47,6 +47,70 @@ class SteamLaunchTest(unittest.TestCase):
         self.assertTrue(self.change(False))
         self.assertEqual(self.config.read_text(), self.sample)
 
+    def test_proton_and_launch_options_restore_together(self):
+        compat = self.steam / 'config/config.vdf'
+        original = ('"InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" {\n'
+                    '\t"0" { "name" "proton_experimental" "priority" "250" }\n'
+                    '\t"35140" { "name" "proton_10" "config" "custom" "priority" "250" }\n'
+                    '\t"19680" { "name" "proton_11" "priority" "250" }\n'
+                    '} } } } }\n')
+        compat.write_text(original)
+        for _ in range(2):
+            self.assertTrue(steam_launch.change_option(self.steam, self.state, '23', '35140', True, 'proton_11'))
+        managed = compat.read_text()
+        selected = steam_launch.compatibility_fields(steam_launch.compatibility(managed, '35140'))
+        self.assertEqual(selected, {'name': 'proton_11', 'config': '', 'priority': '250'})
+        self.assertEqual(steam_launch.compatibility(managed, '0'), steam_launch.compatibility(original, '0'))
+        self.assertEqual(steam_launch.compatibility(managed, '19680'), steam_launch.compatibility(original, '19680'))
+        self.assertTrue(steam_launch.change_option(self.steam, self.state, '23', '35140', True, 'proton_experimental'))
+        switched = steam_launch.compatibility_fields(steam_launch.compatibility(compat.read_text(), '35140'))
+        self.assertEqual(switched['name'], 'proton_experimental')
+        self.assertTrue(self.change(False))
+        self.assertEqual(compat.read_text(), original)
+        self.assertEqual(self.config.read_text(), self.sample)
+
+    def test_proton_restore_removes_only_new_override(self):
+        compat = self.steam / 'config/config.vdf'
+        compat.write_text('"InstallConfigStore" { "Software" { "Valve" { "Steam" {} } } }')
+        self.assertTrue(steam_launch.change_option(self.steam, self.state, '23', '35140', True, 'proton_11'))
+        self.assertIsNotNone(steam_launch.compatibility(compat.read_text(), '35140'))
+        self.assertTrue(self.change(False))
+        self.assertIsNone(steam_launch.compatibility(compat.read_text(), '35140'))
+        self.assertEqual(self.config.read_text(), self.sample)
+
+    def test_startup_settings_rollback_on_compatibility_write_failure(self):
+        compat = self.steam / 'config/config.vdf'
+        original = '"InstallConfigStore" { "Software" { "Valve" { "Steam" {} } } }'
+        compat.write_text(original)
+        write = steam_launch.atomic_write
+
+        def fail_compat(path, data):
+            if path == compat:
+                raise OSError('simulated failed write')
+            write(path, data)
+
+        with patch.object(steam_launch, 'atomic_write', side_effect=fail_compat):
+            with self.assertRaisesRegex(OSError, 'simulated failed write'):
+                steam_launch.change_option(self.steam, self.state, '23', '35140', True, 'proton_11')
+        self.assertEqual(self.config.read_text(), self.sample)
+        self.assertEqual(compat.read_text(), original)
+        self.assertTrue(steam_launch.change_option(self.steam, self.state, '23', '35140', True, 'proton_11'))
+        self.assertTrue(self.change(False))
+        self.assertIsNone(steam_launch.compatibility(compat.read_text(), '35140'))
+
+    def test_restore_respects_manually_changed_proton(self):
+        compat = self.steam / 'config/config.vdf'
+        compat.write_text('"InstallConfigStore" { "Software" { "Valve" { "Steam" {} } } }')
+        steam_launch.change_option(self.steam, self.state, '23', '35140', True, 'proton_11')
+        managed = self.config.read_bytes()
+        edited = steam_launch.compatibility(compat.read_text(), '35140',
+                                             steam_launch.compatibility_override('proton_experimental'))
+        compat.write_text(edited)
+        with self.assertRaisesRegex(ValueError, 'compatibility was edited'):
+            self.change(False)
+        self.assertEqual(compat.read_text(), edited)
+        self.assertEqual(self.config.read_bytes(), managed)
+
     def test_restore_refuses_to_overwrite_a_manual_change(self):
         self.change(True)
         edited = steam_launch.option(self.config.read_text(), '35140', '-manual')

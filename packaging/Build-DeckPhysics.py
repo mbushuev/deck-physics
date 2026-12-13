@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -122,6 +123,39 @@ def build_borderlands_intro(stage):
                     str(source), str(exports), '-lxinput9_1_0'], check=True)
 
 
+def verified_members(record, destination, names):
+    """Accept only the expected regular files from a pinned runtime archive."""
+    archive = destination / record['url'].rsplit('/', 1)[-1]
+    with urlopen(record['url'], timeout=90) as source, archive.open('wb') as target:
+        shutil.copyfileobj(source, target)
+    if sha256(archive) != record['sha256']:
+        raise ValueError(f'Unexpected SHA-256 for {archive.name}')
+    remaining = set(names)
+    with tarfile.open(archive, 'r:gz') as package:
+        for member in package:
+            if member.isdir():
+                continue
+            if (not member.isfile() or member.name not in remaining
+                    or not 0 < member.size <= 512 * 1024 * 1024):
+                raise ValueError(f'Unexpected member in {archive.name}: {member.name}')
+            remaining.remove(member.name)
+            path = destination / member.name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with package.extractfile(member) as source, path.open('xb') as target:
+                shutil.copyfileobj(source, target)
+    if remaining:
+        raise ValueError(f'Missing files in {archive.name}: {sorted(remaining)}')
+
+
+def build_shared_backend(records, stage, work):
+    inputs = work / 'shared-inputs'
+    inputs.mkdir()
+    helper = runpy.run_path(str(PACKAGING / 'Stage-SharedBridge.py'))
+    verified_members(records['wine'], inputs, (*helper['BRIDGE'], *helper['NATIVE']))
+    verified_members(records['driver'], inputs, (helper['DRIVER'],))
+    helper['stage'](inputs / helper['DRIVER'], inputs, stage / 'runtime/backends/deck-physics')
+
+
 def build(proton, output, version):
     pins = json.loads((PACKAGING / 'upstream.json').read_text())
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
@@ -141,13 +175,14 @@ def build(proton, output, version):
             (stage / poster.parent).mkdir(parents=True)
             shutil.copy2(SOURCE / poster, stage / poster)
         for name in ('installer', 'docs', 'licenses', 'runtime'):
-            shutil.copytree(SOURCE / name, stage / name, ignore=shutil.ignore_patterns('__pycache__'))
+            shutil.copytree(SOURCE / name, stage / name, ignore=shutil.ignore_patterns('__pycache__', 'backends'))
         shutil.copytree(PACKAGING / 'upstream-patches', stage / 'packaging/upstream-patches')
-        for name in ('Build-DeckPhysics.py', 'upstream.json'):
+        for name in ('Build-DeckPhysics.py', 'upstream.json', 'Stage-SharedBridge.py', 'Check-SharedJit.py'):
             shutil.copy2(PACKAGING / name, stage / 'packaging' / name)
 
         with proton.open('rb') as stream:
             collect(stream, pins['files'], stage)
+        build_shared_backend(pins['shared'], stage, Path(work))
         build_bundled_patches(stage, Path(work))
         build_borderlands_intro(stage)
 

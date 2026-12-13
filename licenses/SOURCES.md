@@ -22,3 +22,12 @@ The Proton-ZLUDA source archive contains the build recipe in `.github/workflows/
 - The AMD runtime files come from the [ROCm 7.2.4 packages](https://github.com/chkuendig/Proton-ZLUDA/blob/799caed86a971786a0697e7dbe2b35e2df37d171/make/zluda-deps.json) pinned in the build recipe. The component notices are included.
 
 The game and the NVIDIA PhysX System Software are governed by their respective terms. The installer finds or obtains PhysX separately on the user's device.
+
+## Shared Arkham runtime
+
+The separate source archive includes both fork revisions used in the installer. The original component licenses apply. The linked workflows pin the build environment and dependencies.
+
+- [Wine bridge and native helpers](https://github.com/mbushuev/zluda-wine/tree/23ef898a65530902ae9b13ed11b01b8e3e8eb187) · [build recipe](https://github.com/mbushuev/zluda-wine/blob/23ef898a65530902ae9b13ed11b01b8e3e8eb187/.github/workflows/batman-asylum.yml)
+- [ZLUDA driver](https://github.com/mbushuev/ZLUDA/tree/40c628d1f09cadaa4284e13600af56342dc903c6) · [build recipe](https://github.com/mbushuev/ZLUDA/blob/40c628d1f09cadaa4284e13600af56342dc903c6/.github/workflows/deck-physics.yml)
+
+Use the Git revisions to retrieve LFS objects and submodules. Source snapshots may contain pointers. See the [build and validation guide](https://github.com/mbushuev/deck-physics/blob/v0.5.0/docs/shared-bridge.md).

@@ -10,6 +10,8 @@ python3 packaging/Build-DeckPhysics.py
 
 The builder downloads the pinned [Proton-ZLUDA release asset][release] and verifies the archive and each selected runtime file against [the input manifest](../packaging/upstream.json). Use `--proton ../inputs/Proton-ZLUDA.tar.gz` to build with a local copy of the same asset. It compiles the HIP wait library from `packaging/native/hip-wait-startup.c` and uses `packaging/bundled-patches/` to create the optional game patch files. The launcher checks the Wine ABI in the Steam-selected tool and can use a complete compatible Proton installation already on the Deck for that session. The checked Wine components are listed in `runtime/proton_compatibility.py`. Validate any new Wine target with the corresponding bridge before adding its fingerprints. PhysX binaries are installed locally on the Deck.
 
+The builder also downloads both pinned Arkham archives from the fork releases and checks their SHA-256 digests before staging the six files. Local runtime backends are excluded. See [shared bridge build and GPU checks](shared-bridge.md).
+
 ## Versions and releases
 
 [`VERSION`](../VERSION) records the project version. The installer archive includes that file and the documentation. For version `0.1.0`, the default filename is `DeckPhysics-Proton11-0.1.0.tar.gz`.

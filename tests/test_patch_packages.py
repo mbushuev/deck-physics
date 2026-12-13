@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 INSTALLER_DIR = REPO / 'installer'
 sys.path.insert(0, str(INSTALLER_DIR))
 
-from PatchPackages import discover_patches, validate_selection
+from PatchPackages import discover_patch_options, discover_patches, validate_selection
 import NvidiaPackages
 
 
@@ -41,6 +41,30 @@ class PatchPackagesTest(unittest.TestCase):
             for name, content in (files or {}).items():
                 archive.writestr(name, content)
         return path
+
+    def test_local_copy_is_scoped_to_the_game_and_exact_content(self):
+        cache = self.root / 'downloads'
+        for app in self.games:
+            local = self.make_patch(app, app, 'example')
+            target = cache / app / 'current' / local.name
+            target.parent.mkdir(parents=True)
+            self.make_patch('incoming', app, 'example', details='cached').rename(target)
+        chosen, others, issues = discover_patch_options(self.folder, self.games, cache)
+        self.assertFalse(issues)
+        self.assertEqual(len(others), 2)
+        key = '35140:example'
+        self.assertEqual(chosen[key].details, 'cached')
+        preferred = {key: others[key].sha256}
+        picked, alternatives, _ = discover_patch_options(self.folder, self.games, cache, preferred)
+        self.assertEqual(picked[key], others[key])
+        self.assertEqual(alternatives[key], chosen[key])
+        self.assertEqual(picked['19680:example'], chosen['19680:example'])
+        self.make_patch('35140', '35140', 'example', details='changed')
+        picked, _, _ = discover_patch_options(self.folder, self.games, cache, preferred)
+        self.assertEqual(picked[key], chosen[key])
+        others[key].path.write_bytes(chosen[key].path.read_bytes())
+        _, options, _ = discover_patch_options(self.folder, self.games, cache)
+        self.assertNotIn(key, options)
 
     def test_only_selected_patches_are_installed_for_each_game(self):
         self.make_patch('alice', '19680', 'example', environment={'EXAMPLE': 'alice'},
@@ -232,6 +256,25 @@ class PatchPackagesTest(unittest.TestCase):
         extract.assert_called_once_with(archive, self.root, INSTALLER.ALICE_FILES)
         install.assert_called_once_with(archive, layout, Path('game-prefix'), self.root)
         self.assertEqual(set(layout['games']), {'35140', '19680'})
+
+    def test_arkham_city_installs_cached_package_into_its_prefix(self):
+        game_id = '200260'
+        self.make_patch('city', game_id, 'performance', requires_nvidia_physx=True)
+        prefix = self.root / 'city-prefix'
+        layout = {'games': {game_id: {'prefix': str(prefix)}}}
+        patches, issues = discover_patches(self.folder, layout['games'])
+        self.assertFalse(issues)
+        selected = list(patches.values())
+        archive = self.root / 'nvidia.exe'
+        inputs = {'physx-runtime/arkham-city/PhysXCore.dll': self.root / 'verified-core.dll'}
+        with (patch.object(INSTALLER, 'find_profile_files', return_value=inputs),
+              patch.object(INSTALLER, 'city_has_physx', return_value=False),
+              patch.object(INSTALLER, 'find_physx_package', return_value=archive),
+              patch.object(INSTALLER, 'accept_nvidia_terms', return_value=True),
+              patch.object(INSTALLER, 'install_city_physx') as install):
+            self.assertEqual(INSTALLER.prepare_physx([], layout, self.root, self.root, selected),
+                             (inputs, selected, False))
+        install.assert_called_once_with(archive, layout, prefix, self.root)
 
     def test_package_step_downloads_once_and_reuses_verified_archive(self):
         cache = self.root / 'shared-cache'

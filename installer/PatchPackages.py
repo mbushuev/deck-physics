@@ -163,7 +163,7 @@ def read_patch(path):
         raise ValueError('Missing or invalid preparation script')
     # Existing Batman preparation scripts used the verified prefix runtime.
     requires_nvidia_physx = info.get('requires_nvidia_physx', info['app_id'] == '35140' and prepare is not None)
-    if type(requires_nvidia_physx) is not bool or (requires_nvidia_physx and info['app_id'] != '35140'):
+    if type(requires_nvidia_physx) is not bool or (requires_nvidia_physx and info['app_id'] not in ('35140', '200260')):
         raise ValueError('Invalid NVIDIA PhysX patch requirement')
     replacements = validate_replacements(info.get('replacements', []))
     if not prepare and any('files/' + entry['source'] not in files for entry in replacements):
@@ -174,12 +174,26 @@ def read_patch(path):
 
 
 def discover_patches(folder, games, downloads=None):
+    patches, _, issues = discover_patch_options(folder, games, downloads)
+    return patches, issues
+
+
+def discover_patch_options(folder, games, downloads=None, preferred=None):
+    """Offer an alternate only for distinct, valid copies of one game patch."""
     patches, issues = scan_patches(folder.glob(f'*/{PATCH_NAME}'), games)
+    alternates = {}
     if downloads is not None:
         downloaded, download_issues = scan_patches(downloads.glob(f'*/current/{PATCH_NAME}'), games)
-        patches.update(downloaded)
         issues.extend(download_issues)
-    return patches, issues
+        for key, cached in downloaded.items():
+            local = patches.get(key)
+            if local and local.sha256 != cached.sha256:
+                if preferred and preferred.get(key) == local.sha256:
+                    alternates[key] = cached
+                    continue
+                alternates[key] = local
+            patches[key] = cached
+    return patches, alternates, issues
 
 
 def scan_patches(paths, games):

@@ -15,6 +15,14 @@
     "numactl-2.0.18.tar.gz": {
       "url": "https://github.com/numactl/numactl/releases/download/v2.0.18/numactl-2.0.18.tar.gz",
       "sha256": "b4fc0956317680579992d7815bc43d0538960dc73aa1dd8ca7e3806e30bc1274"
+    },
+    "ZLUDA-40c628d.tar.gz": {
+      "url": "https://codeload.github.com/mbushuev/ZLUDA/tar.gz/40c628d1f09cadaa4284e13600af56342dc903c6",
+      "sha256": "4c3d9507d3cfe805ad53fa84ce31bb0dd9b7dc234f87df831b0fc7df13000b70"
+    },
+    "zluda-wine-23ef898.tar.gz": {
+      "url": "https://codeload.github.com/mbushuev/zluda-wine/tar.gz/23ef898a65530902ae9b13ed11b01b8e3e8eb187",
+      "sha256": "89e4e0d511635fd3ab15ca5c2a5ab46a456b5cb36c2f2c5ea47e4ebf8ce89f02"
     }
   },
   "files": {
@@ -87,5 +95,15 @@
     "runtime/valve11-addon/lib/libhiprtc-builtins.so.7": "libhiprtc-builtins.so.7.2.70204",
     "runtime/valve11-addon/lib/librocm-core.so.1": "librocm-core.so.1.0.70204",
     "runtime/valve11-addon/lib/libhiprtc.so.7": "libhiprtc.so.7.2.70204"
+  },
+  "shared": {
+    "driver": {
+      "url": "https://github.com/mbushuev/ZLUDA/releases/download/deck-physics-0.5.0/DeckPhysicsDriver.tar.gz",
+      "sha256": "bc214c4f26b0f8e6f0e60999b15e3c341b5e406bc945bcc595f1db96b161833a"
+    },
+    "wine": {
+      "url": "https://github.com/mbushuev/zluda-wine/releases/download/deck-physics-0.5.0/BatmanAsylumBridge.tar.gz",
+      "sha256": "3883e4eb6a7b4de74c50771bfa6852e75a29842c9c55de3285d8d7aa9744dd12"
+    }
   }
 }
